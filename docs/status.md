@@ -17,7 +17,7 @@
 | CC5, Optuna na LR e na RF | Implementado | [Otimização](otimizacao.md) |
 | CC6, validação cruzada agrupada por par | Implementado | [Validação cruzada](validacao_cruzada.md) |
 | CC7, consumidor MQTT, sinal de volta à pulseira, API, retreino na DAG | Implementado e testado de ponta a ponta | `src/opinion/inferencia*.py`, `api/` |
-| CC8, Docker Compose completo | Escrito e validado com `docker compose config`; fluxo testado fora do Docker | `docker-compose.yml` |
+| CC8, Docker Compose completo | Testado com `docker compose up --build` em 28/11 (macOS, Apple Silicon): DAG, MLflow, inferência, API e dashboard OK | `docker-compose.yml` |
 | CC9, dashboard | Implementado | `app/` |
 | Relatório SBC | Gerado | [`reports/relatorio_opinion.pdf`](../reports/relatorio_opinion.pdf) |
 | README e Google Sites | Nome, membros e link preenchidos; faltam usuários do GitHub de 2 membros | [README](../README.md) · [conteúdo do site](google_sites.md) |
@@ -39,9 +39,7 @@ No ponto de operação (teste), o modelo de produção acerta 11,0% dos sinais, 
 
 ### Para a equipe
 
-- **Rodar `docker compose up --build` uma vez** numa máquina com Docker e registrar o resultado aqui.
-  O mesmo fluxo foi testado em 28/11 com os serviços instalados localmente.
-- **Usuários do GitHub** de João Pedro e Maria Júlia Dantas no topo do README.
+
 - **Conferir o template do relatório** com o anexo da especificação ([`reports/README.md`](../reports/README.md)).
 - **Google Sites:** publicar o conteúdo de [`google_sites.md`](google_sites.md).
 - **Validação do professor** para a troca do problema (interação em 48 h → amizade).
