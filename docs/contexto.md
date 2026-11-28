@@ -1,4 +1,4 @@
-# Contexto do projeto — OpiniOn, trilha de Machine Learning
+# Contexto do projeto — OpiniON, trilha de Machine Learning
 
 Leitura de entrada para quem chega ao projeto (pessoa ou agente). O progresso fica em
 [`status.md`](status.md); como rodar fica no [README](../README.md).
@@ -10,27 +10,29 @@ jogos e músicas, seguem umas às outras e interagem pelas reviews. A equipe de 
 uma **pulseira** que detecta quando dois usuários ficam perto um do outro (Bluetooth) em lugares como
 cinema, livraria, campus e convenção de games.
 
-## A pergunta do modelo (seção 3.4 do documento do projeto)
+## A pergunta do modelo
 
-> Dois usuários acabaram de se encontrar. Qual a chance de eles **interagirem no app em até 48 h**?
+> Dois usuários acabaram de se encontrar. Qual a chance de eles **serem amigos**?
 
-No protótipo local, a pulseira recebe um aviso no início do encontro quando há alta afinidade
-em pelo menos uma mídia. O aviso informa as categorias que atingiram o corte. Ao fim do
-encontro, o modelo do recorte estima a chance de interação posterior no app.
-O valor inicial do corte está documentado em [Match por mídia](match_por_midia.md).
+A pulseira recebe um **aviso de afinidade** no início do encontro quando o gosto do par passa do
+corte em alguma mídia ([Match por mídia](match_por_midia.md)). No **fim** do encontro, o consumidor
+de inferência estima a chance de amizade com o modelo de produção e, acima do limiar, devolve o
+sinal à pulseira pelo tópico `feedback` (CC7).
 
-- **Label `conectou`:** 1 se, em até 48 h após o fim do encontro, um dos dois seguiu, abriu o perfil,
-  curtiu ou comentou uma review, ou salvou uma obra avaliada pelo outro (seção 4.4).
-- **Público que importa:** **desconhecidos** (`algum_segue == 0`). Amigos interagem de qualquer jeito
-  e inflam as métricas; é entre desconhecidos que o sinal agrega valor.
-- **Aviso atual:** cada categoria tem seu próprio `match` e score. Uma categoria acima de 0,68 gera aviso na proximidade. O treino por mídia compara o modelo com a regra de score daquela mídia.
+- **Label `conectou`:** 1 se os dois são amigos no Last.fm (`label.tipo: amizade` em
+  `config/pipeline.yaml`). A amizade é estática (sem data), então o split é por par de usuários.
+  A versão anterior (Amazon) usava interação no app em até 48 h (`label.tipo: interacao_48h`).
+- **Público avaliado:** todos os encontros. As features de rede (se já se seguem, número de conexões)
+  ficam fora do modelo, porque com o rótulo de amizade elas seriam o próprio rótulo.
+- **Modelo de produção:** regressão logística do CC5, recomendada no CC6 e calibrada
+  ([`status.md`](status.md)).
 
-## Por que os dados são (ainda) simulados
+## De onde vêm os dados
 
-Não há usuários reais do OpiniOn nem pulseira física. Usuários, obras e avaliações vêm da
-**Amazon Reviews 2023** (mesmas pessoas avaliando livro, filme, jogo e música). Encontros e o
-label `conectou` continuam simulados. Consequência: **qualquer métrica mede essa mistura, não
-usuários reais da pulseira.** Detalhes em [`fontes_dados.md`](fontes_dados.md).
+Não há usuários reais do OpiniON nem pulseira física. Usuários, artistas, escutas e **amizades** vêm do
+**HetRec 2011 Last.fm** (1.892 usuários, 12.717 amizades). Os encontros da pulseira são simulados e
+**independentes da amizade**. Consequência: as métricas medem o quanto gosto e contexto acompanham a
+amizade, não que o encontro a causou. Detalhes em [`fontes_dados.md`](fontes_dados.md).
 
 ## Como os dados fluem
 
@@ -84,8 +86,8 @@ e pelo mesmo pipeline.
 | Termo | Significado |
 |---|---|
 | encontro | proximidade detectada pela pulseira; ao fim, registra duração e RSSI médio |
-| conexão / `conectou` | interação no app entre os dois em até 48 h após o fim do encontro |
-| desconhecidos | encontro em que nenhum dos dois segue o outro (`algum_segue == 0`) |
+| conexão / `conectou` | os dois são amigos no Last.fm (versão Amazon: interação no app em até 48 h) |
+| desconhecidos | encontro em que nenhum dos dois segue o outro (`algum_segue == 0`); público da versão Amazon |
 | regra simples | ordenar encontros pelo score da mídia no respectivo recorte de treino |
 | aviso por categoria | sinal da pulseira decidido pelo score e pelo match de cada mídia no início da proximidade |
 | bootstrap | o dataset inicial em `data/bootstrap/`, hoje gerado pelo simulador |

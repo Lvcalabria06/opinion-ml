@@ -1,9 +1,10 @@
-# AGENTS.md — OpiniOn (trilha de Machine Learning)
+# AGENTS.md — OpiniON (trilha de Machine Learning)
 
-Modelo que responde: **dois usuários acabaram de se encontrar; qual a chance de interagirem no app em
-até 48 h?** A pulseira sinaliza a afinidade alta por mídia ao detectar proximidade. A previsão de 48 h é calculada separadamente após o encontro. Projeto acadêmico entregue em
-sprints (requisitos CC1, CC2, CC3…). Usuários, obras e avaliações vêm da Amazon Reviews 2023; encontros e interações no app
-ainda são simulados. A pulseira usada aqui é virtual.
+Modelo que responde: **dois usuários acabaram de se encontrar; qual a chance de eles serem amigos?**
+A pulseira sinaliza a afinidade alta por mídia ao detectar proximidade; a chance de amizade é calculada
+após o encontro e volta à pulseira pelo tópico `feedback`. Projeto acadêmico entregue em sprints
+(requisitos CC1 a CC9). Usuários, artistas, escutas e amizades vêm do HetRec 2011 Last.fm; os encontros
+são simulados e a pulseira é virtual.
 
 ## Antes de começar qualquer tarefa
 

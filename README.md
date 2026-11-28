@@ -99,8 +99,8 @@ As tasks `compatibilidade`, `features` e `label` rodam em paralelo. A DAG roda d
 | validação (9–10) | 10.101 | 8,46% | 7.995 |
 | teste (11–12) | 11.970 | 7,98% | 9.458 |
 
-- `dataset_modelo.parquet`: 48 features, `conectou`, `split` e `par_id` (para o k-fold agrupado por par do CC6).
-- `features_encontros.parquet`: todos os encontros, inclusive os que ainda aguardam as 48 h. Serve para pontuar encontros novos no CC7.
+- `dataset_modelo.parquet`: 42 features, `conectou`, `split` e `par_id` (para o k-fold agrupado por par do CC6).
+- `features_encontros.parquet`: todos os encontros com as features. Serve para pontuar encontros novos no CC7.
 - `metadados.json`: lista de features por grupo, tamanhos, taxas e corte dos dados.
 
 **Garantias testadas** (`tests/test_pipeline.py`, rode com `python -m pytest tests -q`):
@@ -457,8 +457,10 @@ configurados **como no `docker-compose.yml`** (mesmos comandos, variáveis e por
   pontuados automaticamente, e um encontro de par amigo recebeu o sinal `periferico_perceptivel` no tópico
   `feedback` da pulseira → **dashboard** (verificado com `streamlit.testing`, sem erros).
 - **Testes automatizados:** `python -m pytest tests -q` → 63 passed, 1 skipped.
-- **Não testado:** o `docker compose up` em si (construção das imagens): o ambiente não tinha acesso ao
-  Docker Hub. A sintaxe foi validada com `docker compose config`. Rodem uma vez antes da apresentação.
+- **Docker Compose:** `docker compose up --build` testado em 28/11 num MacBook (Apple Silicon): os 12
+  serviços sobem, a DAG roda sozinha (7 tasks em `success`), o modelo é registrado no MLflow, o consumidor
+  pontua os encontros ao vivo e o dashboard mostra tudo. Os experimentos CC3–CC6 também rodaram no
+  servidor MLflow do compose (`docker compose exec api python -m opinion.modelo.<treinar|comparar|otimizar|validar>`).
 - **Corrigido nesta rodada:** com PostgreSQL, consultas com `%` literal quebravam no psycopg
   (`verificar_replay`); e o Airflow podia começar antes de a ingestão terminar de gravar o replay
   (agora o serviço do replay espera, `opinion.aguardar_ingestao`).
