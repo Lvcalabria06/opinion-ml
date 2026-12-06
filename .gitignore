@@ -15,11 +15,14 @@ data/staging/
 data/processed/
 data/validacao/
 data/externo/
+# MovieLens: a licença proíbe redistribuir; tudo derivado dele é gerado localmente
+data/reais/movielens/
+data/bootstrap/
 mlruns/*
 !mlruns/README.md
 # legado: local antigo do banco do MLflow (antes de D-012); mova para mlruns/
 mlflow.db
-# gerados por pip install -e . (requirements-analise.txt)
+# gerados por pip install -e . (requirements-dev.txt)
 *.egg-info/
 build/
 airflow/logs/

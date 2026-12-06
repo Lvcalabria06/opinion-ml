@@ -1,6 +1,6 @@
 """
 Carrega no banco o HISTÓRICO DO APP gerado pelo bootstrap: usuários (com a pulseira
-de cada um), obras, avaliações, seguidores e interações.
+de cada um), obras e avaliações.
 
 No sistema real esses dados já estariam no banco do aplicativo; aqui eles vêm do
 simulador. Os dados da pulseira NÃO são carregados por aqui — eles entram pelo
@@ -22,8 +22,6 @@ TABELAS = [
     ("usuarios", "usuarios.csv", ["usuario_id", "pulseira_id", "data_cadastro"]),
     ("obras", "obras.csv", ["obra_id", "titulo", "midia", "generos", "popularidade"]),
     ("avaliacoes", "avaliacoes.csv", ["avaliacao_id", "usuario_id", "obra_id", "nota", "criado_em"]),
-    ("seguidores", "seguidores.csv", ["seguidor", "seguido", "desde"]),
-    ("interacoes", "interacoes.csv", ["interacao_id", "origem", "destino", "tipo", "obra_id", "avaliacao_id", "criado_em"]),
 ]
 
 

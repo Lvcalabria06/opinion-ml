@@ -1,16 +1,12 @@
 """
-Pipeline de dados do OpiniOn (CC2).
+Pipeline de dados do OpiniOn (CC2, agrupamento).
 
 Etapas (cada uma vira uma task da DAG do Airflow em dags/opinion_pipeline.py):
 
-  1. ingestao       extrai do banco operacional (o que a ingestão MQTT gravou + histórico do app)
-                    para uma área de staging, com checagens de consistência
-  2. compatibilidade similaridade de gosto entre os dois usuários de cada encontro,
-                    usando só as avaliações feitas ANTES do encontro
-  3. features       encontro, contexto, perfil e relação — tudo "até o instante do encontro"
-  4. label          conectou = 1 se houve interação entre os dois em até 48 h após o fim
-  5. preparacao     junta tudo, split temporal, purga da fronteira, imputação, codificação,
-                    checagens de qualidade e grava o dataset do modelo
+  1. ingestao   extrai do banco operacional (o que a ingestão MQTT gravou + histórico do app)
+                para uma área de staging, com checagens de consistência
+  2. perfis     perfil de gosto (proporção dos 18 gêneros) com as notas anteriores aos
+                encontros e divisão treino/validação/teste por usuário
 
 Para rodar sem Airflow:  python -m opinion.pipeline.executar
 """

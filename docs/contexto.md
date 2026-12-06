@@ -6,93 +6,81 @@ Leitura de entrada para quem chega ao projeto (pessoa ou agente). O progresso fi
 ## O produto
 
 O **OpiniOn** é uma plataforma social de entretenimento: as pessoas avaliam filmes, séries, livros,
-jogos e músicas, seguem umas às outras e interagem pelas reviews. A equipe de **Design** está criando
-uma **pulseira** que detecta quando dois usuários ficam perto um do outro (Bluetooth) em lugares como
-cinema, livraria, campus e convenção de games.
+jogos e músicas e interagem pelas reviews. A equipe de **Design** está criando uma **pulseira** que
+detecta quando dois usuários ficam perto um do outro (Bluetooth) em lugares como cinema, livraria,
+campus e convenção de games.
 
 ## A pergunta do modelo
 
-> Dois usuários acabaram de se encontrar. Qual a chance de eles **serem amigos**?
+> Duas pessoas acabaram de se encontrar. **Quão compatíveis são os seus gostos de filmes, e em quê?**
 
-A pulseira recebe um **aviso de afinidade** no início do encontro quando o gosto do par passa do
-corte em alguma mídia ([Match por mídia](match_por_midia.md)). No **fim** do encontro, o consumidor
-de inferência estima a chance de amizade com o modelo de produção e, acima do limiar, devolve o
-sinal à pulseira pelo tópico `feedback` (CC7).
+É um problema de **agrupamento**, por orientação do professor ([D-019](decisoes.md)):
 
-- **Label `conectou`:** 1 se os dois são amigos no Last.fm (`label.tipo: amizade` em
-  `config/pipeline.yaml`). A amizade é estática (sem data), então o split é por par de usuários.
-  A versão anterior (Amazon) usava interação no app em até 48 h (`label.tipo: interacao_48h`).
-- **Público avaliado:** todos os encontros. As features de rede (se já se seguem, número de conexões)
-  ficam fora do modelo, porque com o rótulo de amizade elas seriam o próprio rótulo.
-- **Modelo de produção:** regressão logística do CC5, recomendada no CC6 e calibrada
-  ([`status.md`](status.md)).
+1. Cada usuário vira um **perfil de gosto**: a fração de cada um dos 18 gêneros entre os filmes que ele
+   curtiu (nota ≥ 4), só com notas anteriores ao encontro.
+2. Um agrupamento (K-means, comparado com hierárquico e GMM) separa os perfis em **tribos** de gosto; cada
+   pessoa tem uma **pertença** a cada tribo.
+3. A **compatibilidade do par** combina a sobreposição das tribos com os **caminhos** pessoa → gênero →
+   pessoa (cosseno entre os perfis; os gêneros com maior produto são "os gêneros que conectam").
+4. A nota vira **percentil** entre pares sorteados do treino ("mais compatíveis que X% dos pares").
+5. A pulseira sinaliza: **≥ 70% luz suave**, **≥ 90% vibra** (tópico `feedback`, para as duas pulseiras).
+
+Agrupamento não tem resposta certa nem "acerto" para medir. O modelo é avaliado pelas métricas de
+agrupamento (WCSS, silhueta, Davies-Bouldin, Calinski-Harabasz, estabilidade). Uma **verificação
+complementar**, o **gosto futuro**, olha só a utilidade para o produto: com o perfil feito das notas do
+passado de cada pessoa, a compatibilidade acompanha o quanto o par concorda nas notas futuras dos filmes que
+os dois avaliaram?
 
 ## De onde vêm os dados
 
-Não há usuários reais do OpiniON nem pulseira física. Usuários, artistas, escutas e **amizades** vêm do
-**HetRec 2011 Last.fm** (1.892 usuários, 12.717 amizades). Os encontros da pulseira são simulados e
-**independentes da amizade**. Consequência: as métricas medem o quanto gosto e contexto acompanham a
-amizade, não que o encontro a causou. Detalhes em [`fontes_dados.md`](fontes_dados.md).
+- **Reais:** usuários, filmes e notas do **MovieLens 1M** ([fontes](fontes_dados.md)).
+- **Simulados:** os encontros da pulseira, sorteados ao acaso entre os usuários (não dependem do gosto).
 
 ## Como os dados fluem
 
 ```
- gerar_bootstrap ─► data/bootstrap/ ─► carregar_historico_app ─┐
-   (simulador)          │                                     ▼
-                        └─► pulseira_virtual ─► MQTT ─► ingestao ─► BANCO (SQLite local / PostgreSQL)
-                                                                       │
-              Airflow: opinion_pipeline                                ▼
-   ingestao ─┬─ compatibilidade ─┐
-             ├─ features ────────┼─ preparacao ─► data/processed/dataset_modelo.parquet ─► CC3 (modelo)
-             └─ label ───────────┘
+MovieLens 1M ─► fontes.movielens ─► gerar_bootstrap ─► carregar_historico_app ─► banco (usuários, filmes, notas)
+                                         │
+                                         └─► pulseira virtual ─► MQTT ─► ingestão ─► banco (encontros, status)
+                                                    ▲                       │
+                                                    │                       └─► consumidor de inferência
+                                                    └──────── feedback ◄────────┘  (perfil até o encontro
+                                                                                     + modelo @producao)
+Airflow (diário): ingestão ─► perfis ─► experimentos (MLflow) ─► treino de produção (registra @producao)
+API (FastAPI) lê banco + modelo ─► dashboard
 ```
-
-| Camada | Código | Documento |
-|---|---|---|
-| Simulador e premissas | `src/opinion/gerar_bootstrap.py`, `src/opinion/mundo.py`, `config/simulacao.yaml` | [`validacao_simulacao.md`](validacao_simulacao.md) |
-| Contrato da pulseira | `src/opinion/contrato.py`, `embedded/pulseira_virtual.py` | [`contrato_mqtt.md`](contrato_mqtt.md) |
-| Ingestão e banco | `src/opinion/ingestao.py`, `src/opinion/db.py`, `src/opinion/carregar_historico_app.py` | [`contrato_mqtt.md`](contrato_mqtt.md) |
-| Pipeline (CC2) | `src/opinion/pipeline/`, `dags/opinion_pipeline.py`, `config/pipeline.yaml` | [`dicionario_dados.md`](dicionario_dados.md) |
-| Análise | `notebooks/eda_encontros.ipynb`, `src/opinion/validacao_simulacao.py` | [`validacao_simulacao.md`](validacao_simulacao.md) |
 
 ## Requisitos por sprint
 
-O curso pede entregas de Ciência da Computação (CC) a cada sprint.
-
-| Sprint | Requisito | Resumo |
+| Sprint | Requisito | Como o OpiniOn atende hoje |
 |---|---|---|
-| 1 | CC1 | dados simulados, pulseira virtual via MQTT, ingestão, banco, **Checkpoint 1** |
-| 2 | CC2 | pipeline no Airflow, EDA, validação da simulação, sessão com o Design |
-| 3 (S12) | CC3 | baseline explicável (Regressão Logística ou Árvore de Decisão) no **MLflow**, split temporal, comparação com a regra simples, **Checkpoint 2** |
-| 4 | CC4 | comparação de quatro famílias em recortes por mídia |
-| 5 | CC5 | otimização de hiperparâmetros (Optuna) e calibração |
-| 6 | CC6 | validação cruzada agrupada por par, estabilidade, overfitting e janela temporal |
-| 7 | CC7 | modelo integrado: consumidor MQTT, sinal de volta à pulseira, API de inferência, retreino na DAG |
-| 8 | CC8 | Docker Compose com a solução completa (MLflow, API, dashboard) |
-| 9 | CC9 | dashboard com tempo real, métricas e indicadores |
-
-Semana 16: testes do protótipo do Design com pessoas reais; os encontros reais entram pelo mesmo MQTT
-e pelo mesmo pipeline.
+| 1 | CC1 | encontros simulados, pulseira virtual via MQTT, ingestão, banco |
+| 2 | CC2 | pipeline no Airflow (ingestão → perfis), EDA no notebook |
+| 3 | CC3 | baseline K-means no MLflow (k por cotovelo e silhueta) |
+| 4 | CC4 | comparação K-means × hierárquico × GMM |
+| 5 | CC5 | otimização com Optuna (TPE) |
+| 6 | CC6 | estabilidade em 5 folds (ARI), treino × validação, gosto futuro |
+| 7 | CC7 | consumidor MQTT, sinal de volta às pulseiras, API, retreino na DAG |
+| 8 | CC8 | Docker Compose com a solução completa |
+| 9 | CC9 | dashboard (provisório aqui; o definitivo é de outra equipe, pela especificação) |
 
 ## Pessoas e papéis
 
-- **Lucas Calabria:** fez as Sprints 1 e 2 (dono do repositório).
-- **Equipe de ML (CC):** assume a partir da Sprint 3, incluindo a troca para datasets reais.
-- **Design:** pulseira física, personas, padrões de sinal, testes com usuários.
-- **Diego (professor):** avalia as entregas; pediu dados reais em vez de inventados.
+- **Equipe de ML (CC):** João Pedro, Lucas Calabria, Maria Júlia Dantas e Maria Luíza Dantas.
+- **Design:** pulseira física, padrões de sinal, testes com usuários.
+- **Diego (professor):** avalia as entregas; orientou a troca para agrupamento.
 
 ## Glossário
 
 | Termo | Significado |
 |---|---|
+| perfil de gosto | 18 frações (uma por gênero) que somam 1, dos filmes curtidos antes do instante |
+| tribo | grupo do agrupamento; o nome vem dos dois gêneros que mais a distinguem da média |
+| pertença | quanto a pessoa está em cada tribo (softmax de −d²/τ no K-means; probabilidade no GMM) |
+| caminhos | ligações pessoa → gênero → pessoa; força = perfil_A × perfil_B no gênero |
+| régua | 101 quantis da nota bruta em ~100 mil pares do treino; converte a nota em percentil |
+| cortes | percentis a partir dos quais a pulseira acende (70) ou vibra (90) |
+| gosto futuro | verificação complementar: perfil do passado × concordância nas notas futuras (1 − |Δnota|/4) |
 | encontro | proximidade detectada pela pulseira; ao fim, registra duração e RSSI médio |
-| conexão / `conectou` | os dois são amigos no Last.fm (versão Amazon: interação no app em até 48 h) |
-| desconhecidos | encontro em que nenhum dos dois segue o outro (`algum_segue == 0`); público da versão Amazon |
-| regra simples | ordenar encontros pelo score da mídia no respectivo recorte de treino |
-| aviso por categoria | sinal da pulseira decidido pelo score e pelo match de cada mídia no início da proximidade |
-| bootstrap | o dataset inicial em `data/bootstrap/`, hoje gerado pelo simulador |
-| verdade da simulação | variáveis ocultas em `data/bootstrap/verdade_simulacao_NAO_USAR_COMO_FEATURE/`, só para validação |
-| purga | remoção dos encontros do fim do treino cujo label só seria conhecido na validação |
-| `par_id` | os dois usuários em ordem alfabética; grupo do k-fold |
+| bootstrap | o dataset inicial em `data/bootstrap/`: histórico do app + encontros simulados |
 | token rotativo | ID anônimo `u-…` que a pulseira anuncia; muda todo dia, só o backend traduz |
-| seção X.Y | seção do documento do projeto (fora deste repositório) |

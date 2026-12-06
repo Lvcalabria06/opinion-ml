@@ -6,8 +6,9 @@ Para cada mensagem em opinion/pulseira/+/proximidade | encontro | interesse | st
   2. valida contra o contrato (src/opinion/contrato.py)
   3. traduz os IDs anônimos e rotativos para o usuário real
   4. confere se a pulseira que publicou pertence mesmo ao usuário informado
-  5. em proximidade, avalia cada categoria e publica feedback à pulseira publicadora
-  6. grava encontros, interesses e status; deduplica reentregas do QoS 1
+  5. grava encontros, interesses e status; deduplica reentregas do QoS 1
+
+O sinal de compatibilidade (feedback à pulseira) é do consumidor de inferência (opinion.inferencia_mqtt).
 
     python -m opinion.ingestao
 """
@@ -25,9 +26,6 @@ import paho.mqtt.client as mqtt
 
 from opinion import contrato as C
 from opinion.db import Banco, agora
-from opinion.pipeline.compatibilidade import motivos_do_sinal
-from opinion.pipeline.executar import config
-from opinion.sinal_categoria import afinidades, feedback, perfil
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s [ingestao] %(message)s")
 log = logging.getLogger(__name__)
@@ -36,7 +34,6 @@ log = logging.getLogger(__name__)
 class Ingestao:
     def __init__(self, banco: Banco):
         self.banco = banco
-        self.politica = config()
         banco.criar_esquema()
         usuarios = banco.todos("SELECT usuario_id, pulseira_id FROM usuarios")
         if not usuarios:
@@ -90,36 +87,6 @@ class Ingestao:
     def _usuario(self, token: str, quando: datetime) -> str | None:
         return self.tokens.resolver(token, quando)
 
-    def _avisar(self, pulseira, encontro_id, ua, ub, inicio):
-        perfis = []
-        for usuario in (ua, ub):
-            modo = self.banco.um("SELECT modo FROM status_pulseira WHERE usuario_id = ? AND ts <= ? "
-                                 "ORDER BY ts DESC LIMIT 1", (usuario, inicio))
-            if modo and modo[0] == "pausado":
-                return
-            notas = self.banco.todos("SELECT a.obra_id, o.midia, o.generos, a.nota FROM avaliacoes a "
-                                     "JOIN obras o ON o.obra_id = a.obra_id "
-                                     "WHERE a.usuario_id = ? AND a.criado_em < ?", (usuario, inicio))
-            perfis.append(perfil(notas))
-        midias = motivos_do_sinal(afinidades(*perfis, self.politica), self.politica)
-        if not midias:
-            return None
-        cur = self.banco.executar("INSERT INTO avisos_proximidade (encontro_id, pulseira_id, midias, inicio) "
-                                  "VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
-                                  (encontro_id, pulseira, "|".join(midias), inicio))
-        if cur.rowcount == 0:
-            return "duplicada"
-        try:
-            payload = feedback(encontro_id, midias, agora())
-            envio = self.cliente.publish(C.topico(pulseira, "feedback"), json.dumps(payload, ensure_ascii=False),
-                                         qos=C.QOS)
-            if envio.rc != mqtt.MQTT_ERR_SUCCESS:
-                raise RuntimeError(f"Falha ao enfileirar feedback MQTT (rc={envio.rc})")
-        except Exception:
-            self.banco.executar("DELETE FROM avisos_proximidade WHERE encontro_id = ?", (encontro_id,))
-            raise
-        return None
-
     def gravar(self, tipo: str, pulseira: str, p: dict) -> str | None:
         if pulseira not in self.dono:
             return "pulseira não cadastrada"
@@ -132,7 +99,7 @@ class Ingestao:
             if ua != self.dono[pulseira]:
                 return "usuario_a não é o dono da pulseira que publicou"
             if tipo == "proximidade":
-                return self._avisar(pulseira, p["encontro_id"], ua, ub, inicio.isoformat())
+                return None   # o sinal é calculado pelo consumidor de inferência (opinion.inferencia_mqtt)
             fim = inicio + timedelta(seconds=float(p["duracao_s"]))
             cur = self.banco.executar(
                 "INSERT INTO encontros (encontro_id, pulseira_id, token_a, token_b, usuario_a, usuario_b, inicio, fim, "

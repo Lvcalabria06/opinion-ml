@@ -7,8 +7,8 @@ A escolha vem de DATABASE_URL:
     sqlite:///data/opinion.db          (padrão)
 
 Dois grupos de tabelas:
-  * histórico do app  — o que o aplicativo já guarda (usuários, obras, avaliações,
-                        seguidores, interações). Carregado do bootstrap.
+  * histórico do app  — o que o aplicativo já guarda (usuários,
+                        obras, avaliações). Carregado do bootstrap.
   * pulseira          — o que chega pelo MQTT (encontros, interesses, status),
                         gravado pelo serviço de ingestão.
 """
@@ -45,22 +45,6 @@ CREATE TABLE IF NOT EXISTS avaliacoes (
     criado_em    {TS}
 );
 CREATE INDEX IF NOT EXISTS ix_avaliacoes_usuario ON avaliacoes(usuario_id, criado_em);
-CREATE TABLE IF NOT EXISTS seguidores (
-    seguidor TEXT REFERENCES usuarios(usuario_id),
-    seguido  TEXT REFERENCES usuarios(usuario_id),
-    desde    {TS},
-    PRIMARY KEY (seguidor, seguido)
-);
-CREATE TABLE IF NOT EXISTS interacoes (
-    interacao_id TEXT PRIMARY KEY,
-    origem       TEXT REFERENCES usuarios(usuario_id),
-    destino      TEXT REFERENCES usuarios(usuario_id),
-    tipo         TEXT,
-    obra_id      TEXT,
-    avaliacao_id TEXT,
-    criado_em    {TS}
-);
-CREATE INDEX IF NOT EXISTS ix_interacoes_par ON interacoes(origem, destino, criado_em);
 
 -- ============================== pulseira (via MQTT)
 CREATE TABLE IF NOT EXISTS mqtt_mensagens (
@@ -72,12 +56,6 @@ CREATE TABLE IF NOT EXISTS mqtt_mensagens (
     valida      INTEGER,
     erro        TEXT,
     recebido_em {TS}
-);
-CREATE TABLE IF NOT EXISTS avisos_proximidade (
-    encontro_id TEXT PRIMARY KEY,
-    pulseira_id TEXT NOT NULL,
-    midias TEXT NOT NULL,
-    inicio {TS} NOT NULL
 );
 CREATE TABLE IF NOT EXISTS encontros (
     encontro_id TEXT PRIMARY KEY,
@@ -117,25 +95,19 @@ CREATE INDEX IF NOT EXISTS ix_status_usuario_ts ON status_pulseira(usuario_id, t
 
 -- ============================== inferências do modelo (CC7)
 CREATE TABLE IF NOT EXISTS inferencias (
-    encontro_id    TEXT PRIMARY KEY,
-    pulseira_id    TEXT,
-    usuario_a      TEXT,
-    usuario_b      TEXT,
-    inicio         {TS},
-    fim            {TS},
-    local          TEXT,
-    probabilidade  REAL,
-    limiar         REAL,
-    sinal          INTEGER,
-    nivel          TEXT,
-    midias_aviso   TEXT,
-    compat_score   REAL,
-    algum_segue    INTEGER,
-    modelo         TEXT,
-    latencia_ms    REAL,
-    feedback_enviado INTEGER,
-    origem         TEXT,
-    criado_em      {TS}
+    encontro_id     TEXT PRIMARY KEY,
+    pulseira_id     TEXT,
+    usuario_a       TEXT,
+    usuario_b       TEXT,
+    inicio          {TS},
+    local           TEXT,
+    compatibilidade INTEGER,
+    nivel           TEXT,
+    generos         TEXT,
+    latencia_ms     REAL,
+    enviado         INTEGER,
+    origem          TEXT,
+    criado_em       {TS}
 );
 CREATE INDEX IF NOT EXISTS ix_inferencias_criado ON inferencias(criado_em);
 """
@@ -161,11 +133,21 @@ class Banco:
             self.conn.execute("PRAGMA synchronous=NORMAL")
 
     def criar_esquema(self):
+        self._descartar_inferencias_antigas()
         ddl = DDL.format(SERIAL="SERIAL PRIMARY KEY" if self.postgres else "INTEGER PRIMARY KEY AUTOINCREMENT",
                          TS="TIMESTAMP" if self.postgres else "TEXT")
         for stmt in ddl.split(";"):
             if "CREATE" in stmt:  # trechos só com comentário são ignorados
                 self.conn.execute(stmt)
+
+    def _descartar_inferencias_antigas(self):
+        """A tabela `inferencias` do modelo supervisionado (coluna probabilidade) é recriada no formato novo.
+        Só guarda resultados derivados, que o consumidor de inferência recalcula."""
+        try:
+            self.conn.execute("SELECT probabilidade FROM inferencias LIMIT 1").fetchall()
+        except Exception:  # noqa: BLE001 - tabela nova ou inexistente (autocommit: nada a desfazer)
+            return
+        self.conn.execute("DROP TABLE inferencias")
 
     def _sql(self, sql: str) -> str:
         # psycopg usa % como marcador: um % literal (LIKE 'e-live-%') precisa virar %%

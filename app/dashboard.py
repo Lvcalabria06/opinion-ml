@@ -1,196 +1,237 @@
 """
-Dashboard do OpiniON (CC9).
+Dashboard PROVISÓRIO do OpiniOn (uma página). O dashboard definitivo, com as 5 telas, é feito por outra
+equipe a partir da especificação do dashboard; este só mostra que a API responde.
 
-    streamlit run app/dashboard.py                    # http://localhost:8501
-    OPINION_API_URL=http://localhost:8000 streamlit run app/dashboard.py
+    streamlit run app/dashboard.py        # OPINION_API_URL (padrão http://localhost:8000)
 
-Lê tudo da API de inferência (CC7): encontros que chegam pela pulseira (MQTT → ingestão →
-banco), as inferências do modelo, os sinais emitidos, as métricas do modelo registrado no
-MLflow e os indicadores da seção 3.2 (taxa de conversão, precisão dos sinais e taxa de
-silenciamento). A página se atualiza sozinha.
+Mostra: estado da solução (/saude), compatibilidade de um par escolhido (POST /compatibilidade), os
+últimos encontros calculados pelo consumidor MQTT (/encontros/recentes) e as métricas do modelo (/modelo):
+escolha do k, comparação dos 3 modelos, otimização e validação; e o mapa das tribos (/mapa, /tribos). Nenhum cálculo de modelo é feito aqui.
 """
 from __future__ import annotations
 
 import os
 
+import altair as alt
+import httpx
 import pandas as pd
-import requests
 import streamlit as st
 
-API = os.getenv("OPINION_API_URL", "http://localhost:8000").rstrip("/")
-NIVEL = {"nenhum": "sem sinal", "periferico_leve": "leve", "periferico_perceptivel": "perceptível"}
+API = os.getenv("OPINION_API_URL", "http://localhost:8000")
+ESTADO = {"nada": "⚪ nada", "luz_suave": "🔵 luz suave", "vibra": "🟣 vibra"}
 
-st.set_page_config(page_title="OpiniON — painel", page_icon="📡", layout="wide")
+st.set_page_config(page_title="OpiniOn", page_icon="⌚", layout="wide")
+st.title("OpiniOn — quão compatíveis são duas pessoas que se encontraram?")
+st.caption("Painel provisório. Os resultados são calculados pelo modelo na API, o mesmo serviço que responde "
+           "às pulseiras; esta tela só os exibe.")
 
 
-def api(caminho: str, metodo: str = "get", **kw):
+def chamar(metodo: str, rota: str, **kw):
     try:
-        r = requests.request(metodo, f"{API}{caminho}", timeout=60, **kw)
-    except requests.RequestException as ex:
-        return None, f"API indisponível em {API}: {ex}"
-    if r.status_code >= 400:
-        try:
-            return None, r.json().get("detail", r.text)
-        except ValueError:
-            return None, r.text
+        r = httpx.request(metodo, f"{API}{rota}", timeout=30, **kw)
+    except httpx.HTTPError as ex:
+        return None, f"API fora do ar ({ex.__class__.__name__}). Suba com: docker compose up"
+    if r.status_code != 200:
+        return None, r.json().get("detail", r.text) if r.headers.get("content-type", "").startswith("application/json") else r.text
     return r.json(), None
 
 
-def pct(x, casas=1):
-    return "—" if x is None else f"{100 * x:.{casas}f}%".replace(".", ",")
+saude, erro = chamar("GET", "/saude")
+if erro:
+    st.error(erro)
+    st.stop()
+c1, c2, c3 = st.columns(3)
+c1.metric("API", saude["api"])
+c2.metric("Banco", saude["banco"])
+c3.metric("Modelo", saude["modelo"] if len(saude["modelo"]) < 40 else "indisponível")
+if saude["modelo"].startswith("indisponível"):
+    st.info("O modelo ainda não foi treinado. No Docker, a DAG do Airflow treina sozinha alguns minutos depois de "
+            "subir; fora dele: python -m opinion.modelo.experimentos tudo && python -m opinion.modelo.producao")
 
-
-with st.sidebar:
-    st.title("OpiniON")
-    st.caption("Pulseira → MQTT → banco → Airflow → modelo → API → este painel")
-    intervalo = st.select_slider("Atualizar a cada", options=[5, 10, 30, 60, 300], value=10,
-                                 format_func=lambda s: f"{s} s")
-    limite = st.slider("Linhas nas tabelas", 10, 200, 50, step=10)
-    saude, erro = api("/saude")
-    if erro:
-        st.error(erro)
-    else:
-        st.success(f"API ok · banco {saude.get('banco')}")
-        st.caption(f"Modelo: {saude.get('modelo')}")
-    st.caption(f"API: {API}")
-
-st.title("Encontros e sinais em tempo real")
-
-
-@st.fragment(run_every=intervalo)
-def painel_ao_vivo():
-    ind, erro = api("/indicadores")
-    if erro:
-        st.warning(f"Indicadores indisponíveis: {erro}")
-        ind = {}
-    av, sm, sil = ind.get("aviso_afinidade", {}), ind.get("sinal_modelo", {}), ind.get("silenciamento", {})
-    c = st.columns(5)
-    c[0].metric("Encontros recebidos", f"{ind.get('encontros', 0):,}".replace(",", "."))
-    c[1].metric("Taxa de conversão", pct(ind.get("taxa_conversao")),
-                help="Encontros entre pessoas que são amigas na rede (rótulo do experimento Last.fm).")
-    c[2].metric("Precisão do aviso de afinidade", pct(av.get("precisao")),
-                help=f"{av.get('com_label', 0)} avisos com resultado conhecido de {av.get('sinais', 0)} emitidos.")
-    c[3].metric("Precisão do sinal do modelo", pct(sm.get("precisao")),
-                help=f"{sm.get('com_label', 0)} sinais com resultado conhecido de {sm.get('sinais', 0)} emitidos. "
-                     "O resultado de cada sinal é se o par é amigo na rede.")
-    c[4].metric("Taxa de silenciamento", pct(sil.get("taxa")),
-                help="Sinais seguidos de pausa da pulseira em até 24 h (fadiga de notificação).")
-
-    inf, erro = api(f"/inferencias?limite={limite}")
-    esq, dir_ = st.columns([3, 2])
-    with esq:
-        st.subheader("Últimas inferências do modelo")
-        if erro:
-            st.info(erro)
-        elif not inf:
-            st.info("Nenhuma inferência ainda. O consumidor MQTT pontua cada encontro novo da pulseira ao vivo; "
-                    "use também a aba **Simular encontro**.")
-        else:
-            df = pd.DataFrame(inf)
-            df["chance"] = df.probabilidade
-            df["sinal"] = df.nivel.map(NIVEL)
-            st.dataframe(df[["criado_em", "encontro_id", "local", "usuario_a", "usuario_b", "chance", "sinal",
-                             "midias_aviso", "latencia_ms", "origem"]],
-                         hide_index=True, width="stretch",
-                         column_config={"chance": st.column_config.ProgressColumn("chance de amizade", min_value=0,
-                                                                                    max_value=1, format="%.3f")})
-    with dir_:
-        st.subheader("Sinais emitidos")
-        if inf:
-            df = pd.DataFrame(inf)
-            st.bar_chart(df.nivel.map(NIVEL).value_counts(), horizontal=True, x_label="encontros")
-            st.caption(f"Chance média nas últimas {len(df)} inferências: {pct(df.probabilidade.mean())}")
-        st.markdown(f"**Aviso de afinidade (na proximidade):** {av.get('sinais', 0):,} sinais".replace(",", "."))
-        if av.get("por_midia"):
-            st.bar_chart(pd.Series(av["por_midia"], name="avisos"), horizontal=True)
-
-    enc, erro = api(f"/encontros/recentes?limite={limite}")
-    st.subheader("Últimos encontros recebidos pela ingestão (MQTT)")
-    if erro:
-        st.info(erro)
-    elif enc:
-        st.dataframe(pd.DataFrame(enc), hide_index=True, width="stretch")
-
-
-aba_vivo, aba_ind, aba_modelo, aba_sim = st.tabs(["Ao vivo", "Indicadores", "Modelo", "Simular encontro"])
-with aba_vivo:
-    painel_ao_vivo()
-
-with aba_ind:
-    ind, erro = api("/indicadores")
+st.subheader("Aproximar duas pessoas")
+a, b, botao = st.columns([2, 2, 1])
+usuario_a = a.text_input("Pessoa A", "usr-0012")
+usuario_b = b.text_input("Pessoa B", "usr-0345")
+if botao.button("Aproximar", use_container_width=True):
+    r, erro = chamar("POST", "/compatibilidade", json={"usuario_a": usuario_a, "usuario_b": usuario_b})
     if erro:
         st.warning(erro)
     else:
-        st.caption(f"Calculado em {ind.get('calculado_em')} · rótulo: {ind.get('rotulo')}")
-        a, b = st.columns(2)
-        with a:
-            st.subheader("Conversão por local")
-            if ind.get("conversao_por_local"):
-                st.bar_chart(pd.Series(ind["conversao_por_local"], name="taxa de conversão"))
-        with b:
-            st.subheader("Fadiga de notificação")
-            s = ind.get("silenciamento", {})
-            st.metric("Sinais seguidos de pausa (24 h)", f"{s.get('seguidos_de_pausa_24h', 0)} de {s.get('sinais', 0)}")
-            st.metric("Pulseiras pausadas agora", f"{s.get('pulseiras_pausadas_agora', 0)} de {s.get('pulseiras_com_status', 0)}")
-        if ind.get("por_dia"):
-            dia = pd.DataFrame(ind["por_dia"]).set_index("dia")
-            st.subheader("Encontros e avisos por dia")
-            st.line_chart(dia[["encontros", "avisos"]])
-            st.subheader("Taxa de conversão por dia")
-            st.line_chart(dia[["taxa_conversao"]])
-        with st.expander("Definições"):
-            st.markdown(
-                "- **Taxa de conversão:** encontros entre pessoas que são amigas na rede (rótulo do experimento "
-                "Last.fm; as amizades não têm data, então o rótulo é estático).\n"
-                "- **Precisão dos sinais:** entre os encontros que receberam sinal, a fração em que o par é amigo.\n"
-                "- **Taxa de silenciamento:** sinais seguidos de troca da pulseira para *pausado* em até 24 h.")
+        e, m, d = st.columns(3)
+        e.metric("Compatibilidade", f"{r['compatibilidade']}%")
+        m.metric("Pulseiras", ESTADO[r["nivel"]])
+        d.metric("Cortes", f"luz ≥ {r['cortes']['luz_suave']}% · vibra ≥ {r['cortes']['vibra']}%")
+        generos = " e ".join(r["generos_conexao"][:2]) or "nenhum gênero"
+        st.success(f"Vocês são mais compatíveis que {r['compatibilidade']}% dos pares. Conectam-se por {generos}.")
+        st.write(f"Tribo de A: **{r['tribo_a']['nome']}** ({r['tribo_a']['pertenca']:.0%}) · "
+                 f"Tribo de B: **{r['tribo_b']['nome']}** ({r['tribo_b']['pertenca']:.0%})")
+        perfis = pd.DataFrame({"A": r["perfil_a"], "B": r["perfil_b"]})
+        st.bar_chart(perfis)
+        st.caption("Perfil de gosto: fração de cada gênero entre os filmes que a pessoa curtiu.")
 
-with aba_modelo:
-    m, erro = api("/modelo")
-    if erro:
-        st.warning(erro)
-    else:
-        c = st.columns(4)
-        c[0].metric("Modelo servido", f"{m['nome']} v{m['versao']}")
-        c[1].metric("Algoritmo", m.get("algoritmo") or "—")
-        c[2].metric("Limiar do sinal", f"{m['limiar']:.3f}")
-        c[3].metric("Calibração", m.get("calibracao"))
-        met = m.get("metricas", {})
-        linhas = []
-        for nome, chave in (("PR-AUC entre desconhecidos", "pr_auc_desconhecidos"), ("PR-AUC geral", "pr_auc"),
-                            ("ROC-AUC entre desconhecidos", "roc_auc_desconhecidos"), ("Brier", "brier"),
-                            ("Precisão no limiar (desc.)", "no_limiar_desconhecidos_precisao"),
-                            ("Recall no limiar (desc.)", "no_limiar_desconhecidos_recall"),
-                            ("Fração com sinal (desc.)", "no_limiar_desconhecidos_taxa_sinal"),
-                            ("Prevalência entre desconhecidos", "prevalencia_desconhecidos")):
-            linhas.append({"métrica": nome, "validação": met.get(f"validacao_{chave}"), "teste": met.get(f"teste_{chave}")})
-        st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch",
-                     column_config={"validação": st.column_config.NumberColumn(format="%.3f"),
-                                    "teste": st.column_config.NumberColumn(format="%.3f")})
-        st.caption(f"Run do MLflow: {m['run_id']} · carregado em {m['carregado_em']}. Métricas sobre dados "
-                   "simulados (encontros e label); veja docs/comparacao_modelos.md, otimizacao.md e validacao_cruzada.md.")
+st.subheader("Últimos encontros da pulseira")
+recentes, erro = chamar("GET", "/encontros/recentes", params={"limite": 30})
+if erro:
+    st.warning(erro)
+elif not recentes:
+    st.info("Nenhum encontro calculado ainda. Ligue a pulseira virtual: "
+            "python -m embedded.pulseira_virtual ao-vivo (ou aguarde o serviço pulseira-ao-vivo no Docker).")
+else:
+    t = pd.DataFrame(recentes)
+    t["nivel"] = t.nivel.map(ESTADO)
+    t["generos"] = t.generos_conexao.map(lambda g: ", ".join(g[:3]))
+    st.dataframe(t[["inicio", "local", "usuario_a", "usuario_b", "compatibilidade", "nivel", "generos"]],
+                 use_container_width=True, hide_index=True)
+if st.button("Atualizar"):
+    st.rerun()
 
-with aba_sim:
-    st.write("Pontua um encontro na hora, pelo mesmo caminho da pulseira (features só com o passado, modelo do MLflow).")
-    with st.form("simular"):
-        c = st.columns(5)
-        ua = c[0].text_input("Usuário A", "usr-01071")
-        ub = c[1].text_input("Usuário B", "usr-01253")
-        local = c[2].selectbox("Local", ["cinema", "livraria", "campus", "convencao_games"])
-        dur = c[3].number_input("Duração (s)", 30, 7200, 600, step=30)
-        rssi = c[4].number_input("RSSI médio (dBm)", -110, 0, -58)
-        registrar = st.checkbox("Gravar em inferências (aparece no painel ao vivo)", value=True)
-        if st.form_submit_button("Estimar chance"):
-            r, erro = api(f"/prever/usuarios?registrar={str(registrar).lower()}", "post",
-                          json={"usuario_a": ua, "usuario_b": ub, "local": local, "duracao_s": dur, "rssi_medio": rssi})
-            if erro:
-                st.error(erro)
-            else:
-                c = st.columns(4)
-                c[0].metric("Chance de amizade", pct(r["probabilidade"]))
-                c[1].metric("Sinal na pulseira", NIVEL[r["nivel"]])
-                c[2].metric("Já são amigos? (verificação)", "sim" if r["ja_sao_amigos"] else "não")
-                c[3].metric("Encontros anteriores do par", r["encontros_anteriores_par"])
-                st.bar_chart(pd.Series(r["afinidade_por_midia"], name="afinidade"), horizontal=True)
-                st.caption(f"Aviso de afinidade: {', '.join(r['midias_aviso']) or 'nenhuma mídia acima do corte'} · "
-                           f"{r['modelo']} ({r['algoritmo']}) · {r['latencia_ms']} ms")
+# ---------------------------------------------------------------- métricas do modelo (GET /modelo)
+NOMES = {"kmeans": "K-means", "hierarquico": "Hierárquico", "gmm": "GMM"}
+GLOSSARIO = """
+| Métrica | O que mede | Melhor quando |
+|---|---|---|
+| **WCSS** | soma das distâncias de cada pessoa ao centro da sua tribo (quão "apertadas" estão as tribos) | menor, mas **sempre** cai quando k cresce; por isso se procura o "cotovelo" |
+| **Silhueta** | de −1 a 1: cada pessoa está mais perto da própria tribo do que da vizinha? | maior (acima de 0,5 = tribos bem separadas; perto de 0 = bordas difusas) |
+| **Davies-Bouldin** | quanto as tribos se confundem umas com as outras | menor |
+| **Calinski-Harabasz** | separação entre tribos ÷ espalhamento dentro delas | maior |
+| **Menor tribo** | % das pessoas na menor tribo | ≥ 3% (tribos menores são ruído) |
+| **Estabilidade (ARI)** | refazendo o modelo em 5 partes dos dados, as mesmas pessoas caem nas mesmas tribos? (1 = idêntico, 0 = acaso) | maior; a produção exige média ≥ 0,8 |
+| **Spearman (gosto futuro)** | a compatibilidade calculada com as notas antigas acompanha a concordância nas notas futuras do par? | maior (0 = nenhuma relação) |
+"""
+
+st.divider()
+st.header("Mapa das tribos")
+mapa, erro_mapa = chamar("GET", "/mapa", params={"amostra": 2000})
+tribos, erro_tribos = chamar("GET", "/tribos")
+if erro_mapa or erro_tribos:
+    st.warning(erro_mapa or erro_tribos)
+else:
+    nome = {t["id"]: f"{t['nome']} ({t['pct']:.0f}%)" for t in tribos}
+    ordem = [nome[t["id"]] for t in tribos]
+    cores = [t["cor"] for t in tribos]
+    pts = pd.DataFrame(mapa["pontos"]).assign(tribo=lambda d: d.tribo.map(nome))
+    cen = pd.DataFrame(mapa["centros"]).assign(tribo=lambda d: d.tribo.map(nome))
+    escala = alt.Scale(domain=ordem, range=cores)
+    pontos = alt.Chart(pts).mark_circle(size=22, opacity=0.55).encode(
+        x=alt.X("x", title="eixo 1 do gosto"), y=alt.Y("y", title="eixo 2 do gosto"),
+        color=alt.Color("tribo", scale=escala, title="Tribo", legend=alt.Legend(labelLimit=320, orient="bottom")),
+        tooltip=["usuario", "tribo", alt.Tooltip("pertenca", format=".0%", title="pertença")])
+    centros = alt.Chart(cen).mark_point(shape="cross", size=700, filled=True, color="#ffd400", stroke="black",
+                                         strokeWidth=1.5, opacity=1).encode(
+        x="x", y="y", tooltip=["tribo"])
+    st.altair_chart((pontos + centros).properties(height=480), use_container_width=True)
+    v = sum(mapa["variancia_explicada"]) * 100
+    st.caption(f"Cada ponto é uma pessoa (amostra de {len(pts)}), colorida pela sua tribo; as cruzes são os centros "
+               f"das tribos. Os 18 gêneros foram resumidos em 2 eixos (PCA), que guardam {v:.0f}% da variação dos "
+               "perfis. Passe o mouse para ver a pessoa e a pertença.")
+    st.info("Leitura: as três tribos ocupam regiões diferentes do mapa, mas as bordas se misturam: o gosto é um "
+            "contínuo, não caixinhas (silhueta ≈ 0,23). Quem fica na borda entre duas tribos é uma \"ponte\": "
+            "combina com as duas. Por isso a compatibilidade usa o perfil inteiro, e não só a tribo.")
+
+st.divider()
+st.header("Como o modelo foi escolhido")
+info, erro = chamar("GET", "/modelo")
+if erro:
+    st.warning(erro)
+    st.stop()
+with st.expander("O que significa cada métrica", expanded=False):
+    st.markdown(GLOSSARIO)
+
+aba_k, aba_comp, aba_opt, aba_val = st.tabs(
+    ["1. Escolha do k", "2. Comparação dos 3 modelos", "3. Otimização (Optuna)", "4. Validação"])
+
+with aba_k:
+    b = pd.DataFrame(info["baseline"]["por_k"]).set_index("k")
+    st.caption(f"K-means com k de 2 a 15, medido nos usuários de validação. k escolhido: **{info['baseline']['k_escolhido']}**.")
+    c1, c2 = st.columns(2)
+    c1.markdown("**WCSS** (menor = tribos mais apertadas)")
+    c1.line_chart(b["wcss_validacao"])
+    c2.markdown("**Silhueta** (maior = tribos mais separadas)")
+    c2.line_chart(b["silhueta_validacao"])
+    c3, c4 = st.columns(2)
+    c3.markdown("**Davies-Bouldin** (menor = melhor)")
+    c3.line_chart(b["davies_bouldin_validacao"])
+    c4.markdown("**Menor tribo** (% dos usuários; mínimo 3%)")
+    c4.line_chart(b["menor_tribo_validacao"] * 100)
+    st.info("Leitura: o WCSS cai sempre e não tem cotovelo nítido, então quem decide é a silhueta, máxima em k = 3. "
+            "A partir de k = 5 aparece uma tribo com ~2% das pessoas, abaixo do mínimo de 3%.")
+
+with aba_comp:
+    linhas = []
+    for tipo, d in info["comparacao"].items():
+        m, ari = d["metricas"], d["estabilidade"]
+        linhas.append({"Modelo": NOMES.get(tipo, tipo), "k": d["k"], "WCSS": m["wcss_validacao"],
+                       "Silhueta": m["silhueta_validacao"], "Davies-Bouldin": m["davies_bouldin_validacao"],
+                       "Calinski-Harabasz": m["calinski_harabasz_validacao"],
+                       "Menor tribo (%)": m["menor_tribo_validacao"] * 100,
+                       "Estabilidade (ARI médio)": sum(ari) / len(ari)})
+    t = pd.DataFrame(linhas).set_index("Modelo")
+    st.caption("Cada modelo no seu melhor k, medido nos usuários de validação.")
+    st.dataframe(t.style.format({"WCSS": "{:.1f}", "Silhueta": "{:.3f}", "Davies-Bouldin": "{:.2f}",
+                                 "Calinski-Harabasz": "{:.0f}", "Menor tribo (%)": "{:.0f}",
+                                 "Estabilidade (ARI médio)": "{:.2f}"})
+                 .highlight_max(subset=["Silhueta", "Calinski-Harabasz", "Estabilidade (ARI médio)"], color="#cde8d4")
+                 .highlight_min(subset=["Davies-Bouldin"], color="#cde8d4"),
+                 use_container_width=True)
+    g1, g2 = st.columns(2)
+    g1.markdown("**Silhueta**")
+    g1.bar_chart(t["Silhueta"])
+    g2.markdown("**Estabilidade (ARI médio)**")
+    g2.bar_chart(t["Estabilidade (ARI médio)"])
+    st.info("Leitura: os três empatam na silhueta (~0,21 a 0,23), mas só o K-means reencontra as mesmas tribos "
+            "quando os dados mudam (ARI 0,97). O hierárquico (0,58) e o GMM (0,75) mudam as pessoas de tribo.")
+
+with aba_opt:
+    linhas = []
+    for tipo, d in info["otimizacao"].items():
+        ari = d["estabilidade"]
+        media = sum(ari) / len(ari)
+        linhas.append({"Modelo": NOMES.get(tipo, tipo),
+                       "Melhores parâmetros": ", ".join(f"{k}={v}" for k, v in d["params"].items()),
+                       "Silhueta": d["silhueta_validacao"], "Estabilidade (ARI médio)": media,
+                       "Passa na regra (ARI ≥ 0,8)?": "sim" if media >= 0.8 else "não"})
+    st.caption("40 tentativas do Optuna por modelo, maximizando a silhueta na validação.")
+    st.dataframe(pd.DataFrame(linhas).set_index("Modelo").style.format(
+        {"Silhueta": "{:.3f}", "Estabilidade (ARI médio)": "{:.2f}"}), use_container_width=True)
+    hist = pd.DataFrame({NOMES.get(t_, t_): pd.Series([h["silhueta_validacao"] if h["menor_tribo"] >= 0.03 else None
+                                                       for h in d["historico"]])
+                         for t_, d in info["otimizacao"].items()})
+    hist.index = hist.index + 1
+    st.markdown("**Silhueta de cada tentativa** (falhas no traço = tentativas descartadas por terem uma tribo "
+                "menor que 3% das pessoas)")
+    st.line_chart(hist)
+    st.info("Leitura: o melhor hierárquico chega à maior silhueta (0,285), mas é instável (ARI 0,53). A regra de "
+            "produção é a maior silhueta entre os modelos estáveis: só o K-means com k = 3 passa.")
+
+with aba_val:
+    pr = info["producao"]
+    tr, te = pr["treino"], pr["teste"]
+    v = info["comparacao"].get(pr["tipo"], {}).get("metricas", {})
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Silhueta no treino", f"{tr['silhueta']:.3f}")
+    c2.metric("Silhueta na validação", f"{v.get('silhueta_validacao', float('nan')):.3f}")
+    c3.metric("Silhueta no teste", f"{te['silhueta']:.3f}")
+    st.caption("Valores parecidos nos três = sem superajuste: as tribos valem também para pessoas que o modelo "
+               "nunca viu.")
+    st.markdown("#### Verificação complementar: o gosto futuro")
+    st.caption("Agrupamento não tem resposta certa, por isso o modelo é avaliado pelas métricas acima. Esta "
+               "verificação extra só olha a utilidade para o produto: com as notas antigas de cada pessoa, "
+               "calculamos a compatibilidade do par e vemos se, depois, o par deu notas parecidas aos mesmos "
+               "filmes (concordância 1 = mesma nota; 0 = uma deu 1 e a outra 5).")
+    d1, d2 = st.columns(2)
+    d1.metric("Relação compatibilidade × concordância (validação)", f"{pr['spearman_validacao']:.3f}", help=f"Correlação de Spearman: 0 = nenhuma relação, 1 = total. {pr['pares_validacao']} pares.")
+    d2.metric("Relação compatibilidade × concordância (teste)", f"{te['spearman']:.3f}", help=f"Correlação de Spearman: 0 = nenhuma relação, 1 = total. {te['pares']} pares.")
+    rot = {"nenhum": "sem sinal", "periferico_leve": "luz suave", "periferico_perceptivel": "vibra"}
+    niv = pd.DataFrame([{"Sinal": rot.get(n, n), "Pares": x["pares"], "Concordância futura": x["concordancia"]}
+                        for n, x in te["por_nivel"].items()]).set_index("Sinal")
+    st.markdown("**Concordância nas notas futuras, por sinal da pulseira (teste)**")
+    st.dataframe(niv, use_container_width=True)
+    st.markdown("**Concordância futura dos pares sinalizados em cada corte (validação)**")
+    st.line_chart(pd.DataFrame(pr["curva_cortes"]).set_index("corte")["concordancia"])
+    st.info("Leitura: os pares que a pulseira sinaliza dão, depois, notas um pouco mais parecidas aos mesmos "
+            "filmes, mas a diferença é pequena (cerca de 0,04 ponto numa escala de 1 a 5). O modelo agrupa bem "
+            "pessoas com o mesmo estilo de gosto (gêneros), e isso diz pouco sobre a nota exata que cada uma dará a "
+            "um filme específico: duas fãs de ficção científica podem dar 5 e 3 ao mesmo filme. Os cortes 70/90 "
+            "são decisão de produto.")
+    st.caption(f"Modelo servido: {pr['tipo']} k={pr['k']}, τ={pr['tau']}, α={pr['alfa']}. "
+               "Todos os experimentos estão no MLflow: http://localhost:5000")

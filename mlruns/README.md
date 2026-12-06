@@ -3,29 +3,19 @@
 Tudo o que o MLflow grava fica aqui:
 
 - `mlflow.db`: banco (SQLite) com experimentos, runs, parâmetros, métricas e o Model Registry;
-- `<id do experimento>/…`: artefatos de cada run (modelos, gráficos, `resumo.json`, `explicacao.txt`).
+- `<id do experimento>/…`: artefatos de cada run (gráficos, `resumo.json`, o modelo de produção).
 
 | Experimento | Gerado por | Conteúdo |
 |---|---|---|
-| `opinion-cc3-lastfm` | `python -m opinion.modelo.treinar` | baseline (`opinion-baseline-cc3-lastfm@champion`) |
-| `opinion-cc4-lastfm` | `python -m opinion.modelo.comparar` | sete famílias; vencedor em `opinion-cc4-lastfm@melhor` |
-| `opinion-cc5-lastfm` | `python -m opinion.modelo.otimizar` | Optuna na regressão logística e na Random Forest; `opinion-cc5-lastfm@melhor` |
-| `opinion-cc6-lastfm` | `python -m opinion.modelo.validar` | validação cruzada agrupada por par |
-| `opinion-producao-lastfm` | `python -m opinion.modelo.producao` ou a task `treino` da DAG | modelo servido pela API (`opinion-producao-lastfm@producao`) |
+| `opinion-agrupamento-baseline` | `python -m opinion.modelo.experimentos baseline` | K-means com k de 2 a 15 (WCSS, silhueta, Davies-Bouldin, Calinski-Harabasz) |
+| `opinion-agrupamento-comparacao` | `... experimentos comparar` | K-means × hierárquico × GMM no melhor k, com estabilidade (ARI) |
+| `opinion-agrupamento-otimizacao` | `... experimentos otimizar` e `python -m opinion.modelo.producao` | Optuna por modelo; run `producao` com o modelo `opinion-agrupamento@producao` |
 
 O conteúdo **não vai para o Git** (são arquivos binários e grandes, e cada pessoa gera os seus
 rodando os comandos acima). Só este README é versionado. O endereço do banco está em
 `config/modelo.yaml` (`tracking_uri: sqlite:///mlruns/mlflow.db`); os comandos rodam da raiz do repositório.
-
-**Já tinha o projeto antes da reorganização (D-012)?** O banco ficava na raiz. Mova-o uma vez, da raiz
-do repositório, **antes** de rodar `treinar` ou `comparar` (senão nasce um banco novo vazio e o
-`@champion` some):
-
-```bash
-mv mlflow.db mlruns/
-```
-
-Os runs antigos continuam válidos: os artefatos deles já estavam em `mlruns/`.
+Experimentos de versões antigas (Amazon, Last.fm) que ainda estejam no seu banco local podem ser
+ignorados ou apagados.
 
 Para abrir a interface:
 

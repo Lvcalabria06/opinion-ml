@@ -27,7 +27,7 @@ def test_pacote_mora_em_src():
 def test_raiz_do_projeto_e_a_raiz_do_repositorio():
     from opinion.mundo import PASTA_BOOTSTRAP, RAIZ
     assert RAIZ == RAIZ_REPO
-    assert (PASTA_BOOTSTRAP / "historico_app").is_dir()
+    assert PASTA_BOOTSTRAP == RAIZ_REPO / "data" / "bootstrap"   # gerado localmente (não versionado)
 
 
 def test_env_da_raiz_e_lido_ao_importar():
@@ -84,8 +84,9 @@ def test_dag_acha_o_pacote(monkeypatch):
 
 # ------------------------------------------------------------------ mlruns/
 def test_mlflow_fica_em_mlruns():
-    from opinion.modelo.treinar import config
-    assert config()["mlflow"]["tracking_uri"] == "sqlite:///mlruns/mlflow.db"
+    import yaml
+    cfg = yaml.safe_load((RAIZ_REPO / "config" / "modelo.yaml").read_text(encoding="utf-8"))
+    assert cfg["mlflow"]["tracking_uri"] == "sqlite:///mlruns/mlflow.db"
     assert (RAIZ_REPO / "mlruns" / "README.md").is_file()
 
 
@@ -132,12 +133,6 @@ def test_egg_info_do_pip_install_e_ignorado():
     assert r.returncode == 0
 
 
-def test_migracao_do_mlflow_documentada():
-    # quem já tinha o projeto precisa mover o banco antigo, senão o @champion some
-    for doc in ("README.md", "mlruns/README.md"):
-        assert "mv mlflow.db mlruns/" in (RAIZ_REPO / doc).read_text(encoding="utf-8"), doc
-
-
 def test_estrutura_do_item_6():
     assert [p for p in PASTAS_ITEM6 if not (RAIZ_REPO / p).is_dir()] == []
     assert [a for a in ARQUIVOS_ITEM6 if not (RAIZ_REPO / a).is_file()] == []
@@ -166,3 +161,21 @@ def test_sem_caminhos_antigos():
             if padrao.search(linha):
                 sobras.append(f"{rel}:{n}: {linha.strip()[:80]}")
     assert sobras == []
+
+
+# ------------------------------------------------------------------ limpeza (agrupamento, D-016)
+REMOVIDOS = ["src/opinion/pipeline/label.py", "src/opinion/modelo/treinar.py", "src/opinion/fontes/lastfm.py",
+             "src/opinion/fontes/amazon2023.py", "src/opinion/checkpoint2.py", "requirements-ml.txt",
+             "requirements-analise.txt", "data/reais/lastfm", "data/reais/amazon2023",
+             "notebooks/eda_encontros.ipynb", "config/cenarios_sensibilidade.yaml"]
+
+
+def test_supervisionado_e_dados_antigos_removidos():
+    assert [r for r in REMOVIDOS if (RAIZ_REPO / r).exists()] == []
+    assert (RAIZ_REPO / "requirements-dev.txt").is_file()
+
+
+def test_dados_do_movielens_nao_vao_para_o_git():
+    for caminho in ("data/externo/movielens/ml-1m/ratings.dat", "data/reais/movielens/avaliacoes.csv",
+                    "data/bootstrap/pulseira/encontros.csv"):
+        assert subprocess.run(["git", "check-ignore", "-q", "--no-index", caminho], cwd=RAIZ_REPO).returncode == 0, caminho

@@ -1,0 +1,5 @@
+# Desenvolvimento local: tudo de requirements.txt + notebook, testes e o pacote opinion (src/) instalado.
+-r requirements.txt
+jupyter
+pytest
+-e .

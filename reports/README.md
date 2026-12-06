@@ -19,5 +19,5 @@ mv relatorio_opinion.pdf ..
 > versão (por exemplo, o modelo SBC 2024 da SOL), troquem o `sbc-template.sty` pelo anexo e
 > recompilem: o texto não depende de nada específico desta versão.
 
-Os números do relatório vêm de `docs/comparacao_modelos.md`, `docs/otimizacao.md` e
-`docs/validacao_cruzada.md` (rodada de 28/11/2026).
+Os números do relatório vêm de `data/processed/resultados_modelo.json` (rodada de 06/12/2026), também
+resumidos em [`docs/status.md`](../docs/status.md). As figuras são geradas a partir desse arquivo.

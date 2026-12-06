@@ -1,6 +1,0 @@
-# para o notebook de EDA, a validação da simulação, o treino e os testes
--r requirements.txt
--r requirements-ml.txt
-jupyter
-pytest
--e .                   # instala o pacote opinion (src/) em modo editável

@@ -1,5 +1,5 @@
 """
-Pulseira virtual do OpiniOn — publica encontros, toques de interesse e status via MQTT,
+Pulseira virtual do OpiniOn — publica encontros e status (e toques de interesse, se houver) via MQTT,
 seguindo o contrato da seção 4.2 (src/opinion/contrato.py).
 
 A equipe de CC trabalha com a pulseira virtual do Sprint 1 ao SR2; o protótipo físico
@@ -36,7 +36,7 @@ import pandas as pd
 import paho.mqtt.client as mqtt
 
 from opinion import contrato as C
-from opinion.mundo import PASTA_BOOTSTRAP, atributos_encontro, carregar_config
+from opinion.mundo import PASTA_BOOTSTRAP, carregar_config, sortear_encontro
 
 logging.basicConfig(level="INFO", format="%(asctime)s [pulseira] %(message)s")
 log = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ class Publicador:
 
 # ======================================================================= replay
 def carregar_fila(pasta) -> list[tuple[datetime, str, str, dict]]:
-    """Junta encontros, interesses e status do bootstrap numa fila cronológica."""
+    """Junta status, encontros e (se houver) interesses do bootstrap numa fila cronológica."""
     fila = []
     for r in pd.read_csv(pasta / "status.csv").itertuples():
         fila.append((datetime.fromisoformat(r.ts), r.pulseira_id, "status",
@@ -104,7 +104,8 @@ def carregar_fila(pasta) -> list[tuple[datetime, str, str, dict]]:
         fila.append((ini + timedelta(seconds=int(r.duracao_s)), r.pulseira_id, "encontro", {
             "v": C.VERSAO, "encontro_id": r.encontro_id, "usuario_a": r.usuario_a, "usuario_b": r.usuario_b,
             "inicio": r.inicio, "duracao_s": int(r.duracao_s), "rssi_medio": float(r.rssi_medio), "local": r.local}))
-    for r in pd.read_csv(pasta / "interesses.csv").itertuples():
+    interesses = pasta / "interesses.csv"  # opcional: o bootstrap do MovieLens não gera toques de interesse
+    for r in (pd.read_csv(interesses).itertuples() if interesses.is_file() else []):
         fila.append((datetime.fromisoformat(r.ts), r.pulseira_id, "interesse",
                      {"v": C.VERSAO, "encontro_id": r.encontro_id, "usuario": r.usuario, "ts": r.ts}))
     fila.sort(key=lambda x: x[0])
@@ -137,23 +138,13 @@ def replay(a):
 
 
 # ======================================================================= ao vivo
-PESOS_HORA = {  # que tipo de local é mais provável em cada faixa de horário
-    "manha": {"campus": 0.75, "livraria": 0.25},
-    "tarde": {"campus": 0.5, "livraria": 0.25, "cinema": 0.25},
-    "noite": {"cinema": 0.6, "livraria": 0.15, "campus": 0.25},
-    "madrugada": {"cinema": 1.0},
-}
-
-
 def ao_vivo(a):
     cfg = carregar_config()
+    if a.contexto:
+        cfg["locais"] = {a.contexto: 1.0}
     rng = np.random.default_rng(a.semente)
     random.seed(a.semente)
-    usuarios = pd.read_csv(PASTA_BOOTSTRAP / "historico_app" / "usuarios.csv")
-    oculto = pd.read_csv(PASTA_BOOTSTRAP / "verdade_simulacao_NAO_USAR_COMO_FEATURE" / "usuarios_ocultos.csv")
-    u = usuarios.merge(oculto, on="usuario_id")
-    status = pd.read_csv(PASTA_BOOTSTRAP / "pulseira" / "status.csv").groupby("pulseira_id").modo.last()
-    u["modo"] = u.pulseira_id.map(status).fillna("aberto")
+    u = pd.read_csv(PASTA_BOOTSTRAP / "historico_app" / "usuarios.csv")
     pub = Publicador(a.duplicar, a.invalidas)
     intervalo = 60.0 / a.por_minuto
     log.info("Modo ao vivo: ~%g encontros/min entre %d usuários. Ctrl+C para parar.", a.por_minuto, len(u))
@@ -172,17 +163,10 @@ def ao_vivo(a):
                     despertar = min(despertar, fim)
                 time.sleep(max(0, despertar - time.monotonic()))
                 continue
-            agora = datetime.now().replace(microsecond=0)
-            h = agora.hour
-            faixa = "madrugada" if h < 6 else "manha" if h < 12 else "tarde" if h < 18 else "noite"
-            pesos = PESOS_HORA[faixa] if not a.contexto else {a.contexto: 1.0}
-            local = str(rng.choice(list(pesos), p=list(pesos.values())))
-            # quem frequenta esse tipo de local é mais provável de estar lá
-            vis = [cfg["personas"][p]["visitas_semana"].get(local, cfg["personas"][p]["convencao"]) for p in u.persona]
-            vis = np.array(vis) * (u.modo != "pausado").to_numpy()
-            ia, ib = rng.choice(len(u), size=2, replace=False, p=vis / vis.sum())
-            dur, rssi = atributos_encontro(rng, cfg["locais"][local], False, cfg["amigos"])
-            inicio = agora
+            inicio = datetime.now().replace(microsecond=0)
+            ia, ib, local, dur, rssi = sortear_encontro(rng, len(u), cfg)
+            if a.duracao_encontro:
+                dur = a.duracao_encontro
             pa, pb = u.iloc[ia], u.iloc[ib]
             eid = f"e-live-{uuid.uuid4().hex[:8]}"
             proximidade = {"v": C.VERSAO, "encontro_id": eid,
@@ -193,17 +177,6 @@ def ao_vivo(a):
             encontro = {**proximidade, "duracao_s": dur, "rssi_medio": rssi}
             heapq.heappush(pendentes, (t + dur, eid, pa.pulseira_id, "encontro", encontro))
             log.info("Encontro %s: %s x %s em %s (%d s, %.0f dBm)", eid, pa.pulseira_id, pb.pulseira_id, local, dur, rssi)
-            for p in (pa, pb):
-                if rng.random() < 0.05 + 0.1 * p.abertura_social:
-                    pub.publicar(p.pulseira_id, "interesse", {"v": C.VERSAO, "encontro_id": eid,
-                                                              "usuario": C.token_do_dia(p.usuario_id, agora.date()),
-                                                              "ts": agora.isoformat()})
-            if rng.random() < 0.05:  # alguém troca o modo de descoberta
-                k = int(rng.integers(len(u)))
-                novo = str(rng.choice([m for m in C.MODOS if m != u.at[k, "modo"]]))
-                u.at[k, "modo"] = novo
-                pub.publicar(u.at[k, "pulseira_id"], "status", {"v": C.VERSAO, "modo": novo, "ts": agora.isoformat(),
-                                                                "usuario": C.token_do_dia(u.at[k, "usuario_id"], agora.date())})
             proximo = t + intervalo * rng.uniform(0.5, 1.5)
     except KeyboardInterrupt:
         pass
@@ -225,6 +198,8 @@ def main():
     v.add_argument("--duracao-min", type=float, default=0, help="0 = até Ctrl+C")
     v.add_argument("--contexto", choices=C.LOCAIS, help="força um tipo de local (ex.: convencao_games)")
     v.add_argument("--semente", type=int, default=7)
+    v.add_argument("--duracao-encontro", type=int, default=0,
+                   help="fixa a duração (s) de cada encontro; 0 = sorteada (config/simulacao.yaml)")
     for p in (r, v):
         p.add_argument("--duplicar", type=float, default=0.0, help="fração reenviada (testa deduplicação)")
         p.add_argument("--invalidas", type=float, default=0.0, help="fração corrompida (testa validação)")

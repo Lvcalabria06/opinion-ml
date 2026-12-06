@@ -1,36 +1,38 @@
 # OpiniOn — a solução inteira com um comando (CC8)
 #
-#   pulseira virtual → MQTT → ingestão → PostgreSQL → Airflow (pipeline + treino) → MLflow   (experimento Last.fm: chance de amizade)
-#        ↑                                                                            ↓
-#        └──────── feedback (MQTT) ←── consumidor de inferência ←─────── modelo @producao
-#                                         API de inferência ──→ dashboard
+#   pulseira virtual → MQTT → ingestão → PostgreSQL → Airflow (perfis + agrupamento) → MLflow
+#        ↑                                                                    ↓
+#        └──────── feedback (MQTT) ←── consumidor de inferência ←── modelo opinion-agrupamento@producao
+#                                         API ──→ dashboard
 #
-#   cp .env.example .env      (uma vez; ajuste as senhas)
+#   Antes (uma vez):
+#     cp .env.example .env
+#     baixe https://files.grouplens.org/datasets/movielens/ml-1m.zip e extraia em data/externo/movielens/
+#     (deve existir data/externo/movielens/ml-1m/ratings.dat; a licença proíbe redistribuir, por isso
+#     o MovieLens não vai para o Git)
 #   docker compose up --build
 #
 #   mosquitto        broker MQTT ............................ localhost:1883
 #   postgres         banco de dados ......................... localhost:5432 (credenciais do .env)
-#   carga            gera o bootstrap (se ainda não existir) e carrega o histórico do app
-#   ingestao         recebe proximidade/encontros/interesses/status e envia o aviso de afinidade
-#   pulseira-replay  publica as 12 semanas do bootstrap via MQTT e espera a ingestão gravar tudo (~5–10 min)
+#   carga            converte o MovieLens, gera o bootstrap (encontros simulados) e carrega usuários, filmes e notas
+#   ingestao         recebe proximidade/encontros/status da pulseira e grava no banco
+#   pulseira-replay  publica as 12 semanas de encontros do bootstrap via MQTT e espera a ingestão gravar tudo
 #   mlflow           rastreamento e registro de modelos ...... http://localhost:5000
-#   airflow          pipeline de dados + treino do modelo de produção ... http://localhost:8080 (sem login)
+#   airflow          ingestão → perfis → experimentos → treino de produção ... http://localhost:8080 (sem login)
 #                    a DAG opinion_pipeline roda sozinha ao subir (e depois todo dia)
-#   inferencia       pontua cada encontro novo que chega pelo MQTT e devolve o sinal à pulseira
+#   inferencia       calcula a compatibilidade de cada encontro novo e devolve o nível às duas pulseiras
 #   pulseira-ao-vivo continua gerando encontros novos em tempo real
-#   api              API de inferência (FastAPI) ............. http://localhost:8000/docs
-#   dashboard        painel (Streamlit) ...................... http://localhost:8501
+#   api              API de compatibilidade (FastAPI) ........ http://localhost:8000/docs
+#   dashboard        painel provisório (Streamlit) ........... http://localhost:8501
 #   adminer          ver o banco no navegador ............... http://localhost:8081
 #                    (Sistema: PostgreSQL · Servidor: postgres · usuário/senha/base do .env)
 #
-# Ordem: carga → ingestão → replay → Airflow (pipeline → treino → registra opinion-producao-lastfm@producao
-# no MLflow) → inferência e API passam a responder → pulseira ao vivo recebe sinais.
-# O primeiro treino leva alguns minutos depois do replay; até lá a API responde 503 em /prever.
+# Ordem: carga → ingestão → replay → Airflow (registra opinion-agrupamento@producao no MLflow) →
+# inferência e API passam a responder → pulseira ao vivo recebe os sinais.
+# Até o primeiro treino terminar, POST /compatibilidade responde 503.
 #
 # Depois que subir:
-#   docker compose exec ingestao python -m opinion.checkpoint1
-#   docker compose exec ingestao python -m opinion.verificar_replay
-#   docker compose logs -f inferencia                       (encontros ao vivo sendo pontuados)
+#   docker compose logs -f inferencia                                (encontros ao vivo e o nível de cada um)
 #   docker compose exec airflow airflow dags test opinion_pipeline   (rodar o pipeline de novo na mão)
 
 x-app: &app
@@ -73,7 +75,9 @@ services:
 
   carga:
     <<: *app
-    command: sh -c "python -m opinion.gerar_bootstrap --pular-se-existir && python -m opinion.carregar_historico_app"
+    command: >-
+      sh -c "python -m opinion.fontes.movielens && python -m opinion.gerar_bootstrap --pular-se-existir
+      && python -m opinion.carregar_historico_app"
     depends_on:
       postgres: {condition: service_healthy}
     restart: "no"
@@ -100,7 +104,7 @@ services:
     # Servidor com proxy de artefatos: todos os serviços gravam e leem modelos por HTTP,
     # sem depender de caminhos de disco iguais entre containers.
     command: >-
-      mlflow server --host 0.0.0.0 --port 5000
+      mlflow server --host 0.0.0.0 --port 5000 --workers 1
       --backend-store-uri sqlite:////mlflow/mlflow.db
       --artifacts-destination /mlflow/artifacts
       --allowed-hosts "mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000"
@@ -149,7 +153,7 @@ services:
     command: python -m opinion.inferencia_mqtt
     environment:
       <<: *app-env
-      OPINION_ESPERA_MODELO_S: "3600"      # aguarda o primeiro treino da DAG
+      OPINION_ESPERA_MODELO_S: "3600"      # aguarda o primeiro treino da DAG (experimentos + produção)
     depends_on:
       ingestao: {condition: service_started}
       mlflow: {condition: service_healthy}

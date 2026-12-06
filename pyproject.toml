@@ -1,5 +1,5 @@
 # Pacote `opinion` (código de treinamento, pipeline e backend) em src/.
-# As dependências ficam em requirements.txt / requirements-analise.txt; este arquivo só torna o
+# As dependências ficam em requirements.txt / requirements-dev.txt; este arquivo só torna o
 # pacote instalável (pip install -e .), para `python -m opinion...` funcionar da raiz.
 [build-system]
 requires = ["setuptools>=68"]

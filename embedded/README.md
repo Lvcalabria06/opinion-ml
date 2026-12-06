@@ -7,9 +7,9 @@ Ela faz o papel do firmware: publica via **MQTT** o que uma pulseira física pub
 |---|---|
 | `opinion/pulseira/{id}/proximidade` | quando as pulseiras se detectam |
 | `opinion/pulseira/{id}/encontro` | ao fim de um encontro entre duas pulseiras |
-| `opinion/pulseira/{id}/interesse` | o usuário toca na pulseira |
+| `opinion/pulseira/{id}/interesse` | o usuário toca na pulseira (o bootstrap atual não gera) |
 | `opinion/pulseira/{id}/status` | o usuário troca o modo (aberto, discreto, pausado) |
-| `opinion/pulseira/{id}/feedback` | o backend manda o sinal a emitir |
+| `opinion/pulseira/{id}/feedback` | o backend devolve a compatibilidade e o nível (luz suave ou vibra) |
 
 Os IDs dos usuários nas mensagens são anônimos e mudam todo dia. O formato completo está em
 [`docs/contrato_mqtt.md`](../docs/contrato_mqtt.md), e o código compartilhado com o backend
@@ -25,4 +25,4 @@ python -m embedded.pulseira_virtual replay --velocidade 3600   # 1 h simulada po
 python -m embedded.pulseira_virtual ao-vivo --por-minuto 30    # encontros novos, agora
 ```
 
-No Docker Compose, os serviços `pulseira-replay` e `pulseira-ao-vivo` rodam esses comandos. O replay publica uma proximidade no início e um encontro ao fim para cada par. O feedback inclui todas as categorias de afinidade alta.
+No Docker Compose, os serviços `pulseira-replay` e `pulseira-ao-vivo` rodam esses comandos. O replay publica o status de cada pulseira e, para cada encontro, uma `proximidade` no início e um `encontro` ao fim. Os pares são sorteados ao acaso (`config/simulacao.yaml`); a cada `proximidade`, o consumidor de inferência devolve o `feedback` às duas pulseiras, e a pulseira virtual mostra no log o que recebeu.

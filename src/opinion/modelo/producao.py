@@ -1,114 +1,262 @@
 """
-Modelo de produção (CC7/CC8): o que a API e o consumidor MQTT usam para estimar a chance de amizade.
+Modelo de produção (CC3 a CC6): o agrupamento escolhido na otimização + régua + α + cortes.
 
-Reajusta a configuração escolhida no CC5/CC6 (`config/modelo.yaml → producao`) com o dataset mais
-recente do pipeline, calibra as probabilidades na validação (sigmoide, transformação monótona:
-não muda a ordenação nem a PR-AUC) e escolhe o limiar do sinal (F0,5) na validação. A nova versão
-só recebe o alias `@producao` se superar a regra simples na validação; caso contrário a versão
-anterior continua servindo. É a última task da DAG do Airflow.
+  1. ajusta o agrupador escolhido (experimentos otimizar) nos usuários de TREINO;
+  2. escolhe τ e α pela prova do gosto futuro na VALIDAÇÃO (maior Spearman compatibilidade × concordância);
+  3. ajusta a régua (percentis) com pares sorteados do treino;
+  4. confirma os cortes 70/90 na validação (a concordância tem de subir a cada corte);
+  5. mede o TESTE uma vez e registra opinion-agrupamento@producao no MLflow.
 
-    python -m opinion.modelo.producao
+    python -m opinion.modelo.producao                  # treina e registra
+    python -m opinion.modelo.producao --sem-registro   # só grava data/processed/modelo_producao.pkl
 """
 from __future__ import annotations
 
 import argparse
 import json
-import os
-import warnings
-from datetime import datetime
+import pickle
+import tempfile
+from pathlib import Path
 
 import numpy as np
+import pandas as pd
+from scipy.stats import spearmanr
 
-from opinion.modelo import PASTA_PROCESSADOS
-from opinion.modelo.treinar import (_metricas_planas, _pipeline, avaliar_regra, carregar, chave_metrica, config,
-                                    escolher_limiar, mascara_desconhecidos, medir_teste, metricas, no_limiar)
+from opinion.fontes.movielens import GENEROS, GENEROS_PT
+from opinion.modelo import PASTA_PROCESSADOS, atualizar_resultados, config, configurar_mlflow, ler_resultados
+from opinion.modelo.agrupamento import Agrupador
+from opinion.modelo.compatibilidade import Regua, caminhos, nivel, nota_bruta, sobreposicao
+from opinion.modelo.metricas import componentes, internas, pares_futuros
 
-
-def calibrar(modelo, X_va, y_va, metodo: str):
-    """Calibra as probabilidades na validação sem reajustar o modelo (FrozenEstimator)."""
-    if metodo in (None, "nenhuma"):
-        return modelo, "nenhuma"
-    from sklearn.calibration import CalibratedClassifierCV
-    from sklearn.frozen import FrozenEstimator
-
-    return CalibratedClassifierCV(FrozenEstimator(modelo), method=metodo).fit(X_va, y_va), metodo
+ARQUIVO = "modelo_producao.pkl"
 
 
-def treinar_producao(pasta=PASTA_PROCESSADOS, cfg=None, registrar=True) -> dict:
+class ModeloIndisponivel(RuntimeError):
+    """Nenhum modelo de produção treinado (rode a DAG ou python -m opinion.modelo.producao)."""
+
+
+class ModeloCompatibilidade:
+    def __init__(self, agrupador: Agrupador, regua: Regua, alfa: float, cortes: dict, info: dict | None = None):
+        self.agrupador, self.regua, self.alfa, self.cortes = agrupador, regua, float(alfa), dict(cortes)
+        self.generos = list(GENEROS)
+        self.info = info or {}
+
+    def _vetor(self, perfil: pd.Series) -> np.ndarray:
+        return perfil.reindex(self.generos).fillna(0).to_numpy(dtype=float)[None, :]
+
+    def nomes_tribos(self) -> list[str]:
+        """Nome de cada tribo pelos dois gêneros que mais a distinguem da média das tribos (ex.: "Ação & Ficção
+        científica"). Drama e Comédia pesam em todas; o nome destaca o que é próprio de cada uma."""
+        centros = self.agrupador.centros_
+        media = centros.mean(axis=0)
+        nomes = []
+        for c in centros:
+            top = [GENEROS_PT[self.generos[i]] for i in np.argsort(-(c - media))[:3]]
+            nome = f"{top[0]} & {top[1]}"
+            nomes.append(nome if nome not in nomes else f"{nome} & {top[2]}")
+        return nomes
+
+    def tribo(self, perfil: pd.Series) -> int:
+        return int(self.agrupador.tribos(self._vetor(perfil))[0])
+
+    def comparar(self, perfil_a: pd.Series, perfil_b: pd.Series) -> dict:
+        va, vb = self._vetor(perfil_a), self._vetor(perfil_b)
+        s = sobreposicao(self.agrupador.pertenca(va)[0], self.agrupador.pertenca(vb)[0])
+        cos, conexoes = caminhos(pd.Series(va[0], index=self.generos), pd.Series(vb[0], index=self.generos))
+        bruta = nota_bruta(s, cos, self.alfa)
+        pct = self.regua.percentil(bruta)
+        return {"compatibilidade": pct, "nivel": nivel(pct, self.cortes),
+                "generos_conexao": [c["genero"] for c in conexoes], "caminhos": conexoes,
+                "tribo_a": int(self.agrupador.tribos(va)[0]), "tribo_b": int(self.agrupador.tribos(vb)[0]),
+                "sobreposicao": round(s, 4), "similaridade": round(cos, 4), "nota_bruta": round(bruta, 4),
+                "cortes": self.cortes}
+
+
+def _melhor_params(cfg: dict) -> dict:
+    """Maior silhueta na validação entre os modelos otimizados que são estáveis (ARI médio >= ari_minimo)."""
+    otim = ler_resultados().get("otimizacao", {})
+    validos = [v for v in otim.values() if isinstance(v, dict) and "params" in v]
+    if not validos:
+        raise ModeloIndisponivel("Sem resultado da otimização: rode python -m opinion.modelo.experimentos otimizar")
+    estaveis = [v for v in validos if np.mean(v.get("estabilidade", [0])) >= cfg["estabilidade"]["ari_minimo"]]
+    melhor = max(estaveis or validos, key=lambda v: v["silhueta_validacao"])
+    return {"tipo": melhor["tipo"], **melhor["params"]}
+
+
+def _concordancia_por_faixa(pct: np.ndarray, conc: np.ndarray, cortes: dict) -> dict:
+    faixas = {"nenhum": pct < cortes["periferico_leve"],
+              "periferico_leve": (pct >= cortes["periferico_leve"]) & (pct < cortes["periferico_perceptivel"]),
+              "periferico_perceptivel": pct >= cortes["periferico_perceptivel"]}
+    return {n: {"pares": int(m.sum()), "concordancia": round(float(conc[m].mean()), 4) if m.any() else None}
+            for n, m in faixas.items()}
+
+
+def treinar_producao(registrar: bool = True, perfis: pd.DataFrame | None = None, avaliacoes: pd.DataFrame | None = None,
+                     obras: pd.DataFrame | None = None, params: dict | None = None, saida: Path = PASTA_PROCESSADOS,
+                     cfg: dict | None = None) -> dict:
     cfg = cfg or config()
-    p = cfg["producao"]
-    beta, chave = float(cfg["limiar"]["beta"]), chave_metrica(cfg)
-    dm, meta = carregar(pasta)
-    cols = meta["colunas_features"]
-    tr, va, te = (dm[dm.split == s].copy() for s in ("treino", "validacao", "teste"))
-    d_va, d_te = mascara_desconhecidos(va, cfg).to_numpy(), mascara_desconhecidos(te, cfg).to_numpy()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        cru = _pipeline(p["tipo"], p["params"]).fit(tr[cols], tr.conectou)
-    modelo, metodo = calibrar(cru, va[cols], va.conectou, p.get("calibracao", "sigmoid"))
-    p_va = modelo.predict_proba(va[cols])[:, 1]
-    limiar, _ = escolher_limiar(va.conectou.to_numpy()[d_va], p_va[d_va], beta)
-    met_va = metricas(va.conectou, p_va, d_va)
-    met_va["no_limiar_desconhecidos"] = no_limiar(va.conectou.to_numpy()[d_va], p_va[d_va], limiar, beta)
-    regra = avaliar_regra(va, te, d_va, d_te, beta)
-    _, met_te = medir_teste({"modelo": modelo, "limiar": limiar}, te, cols, d_te, beta)
-    supera = met_va[chave] > regra["validacao"][chave] and not np.isclose(met_va[chave], regra["validacao"][chave])
-    r = {"gerado_em": datetime.now().isoformat(timespec="seconds"), "familia": p["familia"], "tipo": p["tipo"],
-         "params": p["params"], "calibracao": metodo, "limiar": limiar, "limiar_regra": regra["limiar"],
-         "metrica": chave, "validacao": met_va, "teste": met_te, "regra_validacao": regra["validacao"],
-         "supera_regra_validacao": bool(supera), "corte_dos_dados": meta.get("corte_dos_dados"),
-         "n_treino": len(tr), "colunas": cols, "_modelo": modelo}
+    saida = Path(saida)
+    if perfis is None:
+        perfis = pd.read_parquet(saida / "perfis.parquet")
+    if avaliacoes is None or obras is None:
+        from opinion.pipeline.ingestao import ler_staging
+        f = ler_staging()
+        avaliacoes, obras = f["avaliacoes"], f["obras"]
+    params = dict(params or _melhor_params(cfg))
+    tipo, k = params.pop("tipo"), params.pop("k")
+    gf, sem = cfg["gosto_futuro"], cfg["semente"]
+
+    X = perfis.drop(columns="split")[GENEROS]
+    X_tr = X[perfis.split == "treino"].to_numpy()
+    ag = Agrupador(tipo, k, tau=cfg["tau_padrao"], semente=sem, **params).fit(X_tr)
+
+    # 2. τ e α pela prova do gosto futuro, na validação
+    def futuro(split):
+        usuarios = perfis.index[perfis.split == split].tolist()
+        pp, pares = pares_futuros(avaliacoes, obras, usuarios, gf["fracao_passado"], gf["n_pares"], gf["min_comuns"], sem)
+        return pp.loc[pares.usuario_a].to_numpy(), pp.loc[pares.usuario_b].to_numpy(), pares.concordancia.to_numpy()
+
+    Pa, Pb, conc_va = futuro("validacao")
+    busca = []
+    for tau in (cfg["taus"] if tipo != "gmm" else [cfg["tau_padrao"]]):
+        ag.tau = tau
+        s, c = componentes(Pa, Pb, ag)
+        for alfa in cfg["alfas"]:
+            rho = spearmanr(alfa * s + (1 - alfa) * c, conc_va).statistic if len(conc_va) > 2 else np.nan
+            busca.append({"tau": tau, "alfa": alfa, "spearman": float(np.nan_to_num(rho, nan=-1.0))})
+    melhor = max(busca, key=lambda b: b["spearman"])
+    ag.tau, alfa = melhor["tau"], melhor["alfa"]
+
+    # 3. régua com pares sorteados do treino
+    rng = np.random.default_rng(sem)
+    ia, ib = rng.integers(0, len(X_tr), (2, cfg["regua"]["n_pares"]))
+    ia, ib = ia[ia != ib], ib[ia != ib]
+    s, c = componentes(X_tr[ia], X_tr[ib], ag)
+    regua = Regua().ajustar(alfa * s + (1 - alfa) * c)
+
+    def percentis(Pa, Pb):
+        s, c = componentes(Pa, Pb, ag)
+        return np.clip(np.searchsorted(regua.quantis_, alfa * s + (1 - alfa) * c, side="right") - 1, 0, 100)
+
+    # 4. cortes: concordância média dos pares sinalizados a partir de cada corte
+    cortes = dict(cfg["cortes"])
+    pct_va = percentis(Pa, Pb)
+    curva = [{"corte": int(c), "pct_sinalizados": round(float((pct_va >= c).mean() * 100), 2),
+              "concordancia": round(float(conc_va[pct_va >= c].mean()), 4) if (pct_va >= c).any() else None}
+             for c in range(0, 100, 10)]
+    em = {p["corte"]: p["concordancia"] for p in curva}
+    sobe = all(em.get(c) is not None for c in (0, 70, 90)) and em[0] < em[70] < em[90]
+    decisao = ("mantidos 70/90: a concordância sobe a cada corte" if sobe else
+               "mantidos 70/90 por decisão de produto, mas a concordância NÃO sobe a cada corte (ver curva)")
+
+    # 5. teste, medido uma vez
+    X_te = X[perfis.split == "teste"].to_numpy()
+    Ta, Tb, conc_te = futuro("teste")
+    pct_te = percentis(Ta, Tb)
+    rho_te = spearmanr(pct_te, conc_te).statistic if len(conc_te) > 2 else np.nan
+    teste = {**internas(X_te, ag, cfg["silhueta_amostra"], sem), "spearman": float(np.nan_to_num(rho_te, nan=0.0)),
+             "pares": int(len(conc_te)), "concordancia_media": round(float(conc_te.mean()), 4) if len(conc_te) else None,
+             "por_nivel": _concordancia_por_faixa(pct_te, conc_te, cortes)}
+
+    tamanhos = np.bincount(ag.tribos(X_tr), minlength=ag.k)
+    modelo = ModeloCompatibilidade(ag, regua, alfa, cortes, info={"tipo": tipo, "k": k, "tau": ag.tau, "alfa": alfa})
+    nomes = modelo.nomes_tribos()
+    tribos = [{"tribo": t, "nome": nomes[t], "usuarios_treino": int(tamanhos[t]),
+               "generos_principais": [g for g, _ in sorted(zip(GENEROS, ag.centros_[t]), key=lambda x: -x[1])[:3]],
+               "centro": {g: round(float(v), 4) for g, v in zip(GENEROS, ag.centros_[t])}} for t in range(ag.k)]
+    resumo = {"tipo": tipo, "k": k, "params": params, "tau": ag.tau, "alfa": alfa, "cortes": cortes,
+              "busca_tau_alfa": busca, "spearman_validacao": melhor["spearman"], "pares_validacao": int(len(conc_va)),
+              "curva_cortes": curva, "decisao_cortes": decisao, "treino": internas(X_tr, ag, cfg["silhueta_amostra"], sem),
+              "teste": teste, "tribos": tribos}
+
+    saida.mkdir(parents=True, exist_ok=True)
+    (saida / ARQUIVO).write_bytes(pickle.dumps(modelo))
     if registrar:
-        r.update(_registrar(r, cfg, tr[cols].head(5)))
-    return r
+        resumo["registro"] = _registrar(modelo, resumo, cfg)
+    atualizar_resultados("producao", resumo, saida / "resultados_modelo.json")
+    return resumo
 
 
-def _registrar(r: dict, cfg: dict, exemplo) -> dict:
-    import mlflow
-    import mlflow.sklearn
-    from mlflow.models import infer_signature
+def _registrar(modelo: ModeloCompatibilidade, r: dict, cfg: dict) -> dict:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
     from mlflow.tracking import MlflowClient
 
-    warnings.filterwarnings("ignore", message="Hint: Inferred schema contains integer")
-    os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
-    p = cfg["producao"]
-    mlflow.set_tracking_uri(cfg["mlflow"]["tracking_uri"])
-    mlflow.set_experiment(p["modelo_registrado"])
-    with mlflow.start_run(run_name=f"producao-{datetime.now():%Y%m%d-%H%M}") as run:
-        mlflow.log_params({"algoritmo": r["familia"], "modelo": r["familia"], "tipo": r["tipo"],
-                           "calibracao": r["calibracao"], "limiar": r["limiar"], "limiar_regra": r["limiar_regra"],
-                           "metrica_escolha": r["metrica"], "params_json": json.dumps(r["params"]),
-                           "corte_dos_dados": r["corte_dos_dados"], "n_treino": r["n_treino"],
-                           "supera_regra_validacao": r["supera_regra_validacao"]})
-        mlflow.log_metrics(_metricas_planas("validacao", r["validacao"]))
-        mlflow.log_metrics(_metricas_planas("teste", r["teste"]))
-        mlflow.log_metrics(_metricas_planas("regra_validacao", r["regra_validacao"]))
-        mlflow.log_dict({"colunas": r["colunas"]}, "colunas.json")
-        modelo = r["_modelo"]
-        info = mlflow.sklearn.log_model(
-            sk_model=modelo, name="modelo", input_example=exemplo,
-            signature=infer_signature(exemplo, modelo.predict_proba(exemplo)[:, 1]),
-            registered_model_name=p["modelo_registrado"], serialization_format="cloudpickle")
-        versao = str(info.registered_model_version)
-        if r["supera_regra_validacao"]:
-            MlflowClient().set_registered_model_alias(p["modelo_registrado"], p["alias"], versao)
-    return {"mlflow_run": run.info.run_id, "mlflow_versao": versao, "promovido": r["supera_regra_validacao"],
-            "mlflow_modelo": f"{p['modelo_registrado']}@{p['alias']}"}
+    mlflow = configurar_mlflow(cfg)
+    m = cfg["mlflow"]
+    mlflow.set_experiment(m["experimentos"]["otimizacao"])
+    with mlflow.start_run(run_name="producao") as run, tempfile.TemporaryDirectory() as tmp:
+        mlflow.log_params({"tipo": r["tipo"], "k": r["k"], "tau": r["tau"], "alfa": r["alfa"], **r["params"],
+                           **{f"corte_{n}": v for n, v in r["cortes"].items()}})
+        mlflow.log_metrics({"spearman_validacao": r["spearman_validacao"],
+                            **{f"treino_{n}": v for n, v in r["treino"].items()},
+                            **{f"teste_{n}": v for n, v in r["teste"].items() if isinstance(v, (int, float))}})
+        fig, ax = plt.subplots(figsize=(6, 4))
+        cv = [p for p in r["curva_cortes"] if p["concordancia"] is not None]
+        ax.plot([p["pct_sinalizados"] for p in cv], [p["concordancia"] for p in cv], "o-")
+        for p in cv:
+            ax.annotate(str(p["corte"]), (p["pct_sinalizados"], p["concordancia"]), fontsize=8)
+        ax.set(xlabel="% de encontros sinalizados", ylabel="concordância futura média",
+               title="Cortes de compatibilidade (validação)")
+        mlflow.log_figure(fig, "curva_cortes.png")
+        plt.close(fig)
+        mlflow.log_dict(r, "resumo_producao.json")
+        caminho = Path(tmp) / ARQUIVO
+        caminho.write_bytes(pickle.dumps(modelo))
+        info = mlflow.pyfunc.log_model(name="modelo", python_model=_Pyfunc(), artifacts={"modelo": str(caminho)},
+                                       registered_model_name=m["modelo_registrado"])
+    versao = info.registered_model_version
+    MlflowClient().set_registered_model_alias(m["modelo_registrado"], m["alias"], versao)
+    return {"run_id": run.info.run_id, "modelo": m["modelo_registrado"], "versao": int(versao), "alias": m["alias"]}
+
+
+try:
+    import mlflow.pyfunc as _pf
+
+    class _Pyfunc(_pf.PythonModel):
+        """Entrada: DataFrame com colunas a_<gênero> e b_<gênero>; saída: compatibilidade (0–100)."""
+
+        def load_context(self, context):
+            self.modelo = pickle.loads(Path(context.artifacts["modelo"]).read_bytes())
+
+        def predict(self, context, model_input: pd.DataFrame, params=None) -> list[int]:
+            ga = [f"a_{g}" for g in GENEROS]
+            gb = [f"b_{g}" for g in GENEROS]
+            return [self.modelo.comparar(pd.Series(r[ga].to_numpy(), index=GENEROS),
+                                         pd.Series(r[gb].to_numpy(), index=GENEROS))["compatibilidade"]
+                    for _, r in model_input.iterrows()]
+except ImportError:  # pragma: no cover - mlflow é dependência do projeto
+    _Pyfunc = None
+
+
+def carregar(pasta: Path = PASTA_PROCESSADOS, usar_mlflow: bool = True) -> ModeloCompatibilidade:
+    """Modelo @producao do MLflow; se o MLflow não responder, a cópia local em data/processed/."""
+    if usar_mlflow:
+        try:
+            mlflow = configurar_mlflow()
+            m = config()["mlflow"]
+            return mlflow.pyfunc.load_model(f"models:/{m['modelo_registrado']}@{m['alias']}").unwrap_python_model().modelo
+        except Exception:  # noqa: BLE001 - qualquer falha do MLflow cai na cópia local
+            pass
+    arquivo = Path(pasta) / ARQUIVO
+    if not arquivo.is_file():
+        raise ModeloIndisponivel(f"Nenhum modelo em {arquivo} nem no MLflow. Rode: python -m opinion.modelo.producao")
+    return pickle.loads(arquivo.read_bytes())
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Retreina e promove o modelo servido pela API (chance de amizade)")
-    ap.add_argument("--pasta", default=str(PASTA_PROCESSADOS))
-    ap.add_argument("--sem-registro", action="store_true")
+    ap = argparse.ArgumentParser(description="Treina e registra o modelo de produção (agrupamento)")
+    ap.add_argument("--sem-registro", action="store_true", help="não registra no MLflow")
     a = ap.parse_args()
-    r = treinar_producao(a.pasta, registrar=not a.sem_registro)
-    k = r["metrica"]
-    print(f"{r['familia']} {r['params']} (calibração {r['calibracao']}, limiar {r['limiar']:.4f})")
-    print(f"{k}: validação {r['validacao'][k]:.3f} (regra {r['regra_validacao'][k]:.3f}) | teste {r['teste'][k]:.3f}"
-          f" | Brier teste {r['teste']['brier']:.4f}")
-    if r.get("mlflow_versao"):
-        print(f"MLflow: {r['mlflow_modelo']} v{r['mlflow_versao']} — "
-              + ("promovida" if r["promovido"] else "NÃO promovida (não superou a regra na validação)"))
+    # pelo módulo importado (não __main__), para o pickle guardar opinion.modelo.producao.ModeloCompatibilidade
+    from opinion.modelo import producao
+    r = producao.treinar_producao(registrar=not a.sem_registro)
+    print(json.dumps({k: r[k] for k in ("tipo", "k", "tau", "alfa", "spearman_validacao", "decisao_cortes")},
+                     ensure_ascii=False, indent=2))
+    print("Teste:", json.dumps(r["teste"], ensure_ascii=False))
+    if "registro" in r:
+        print("Registrado:", r["registro"])
 
 
 if __name__ == "__main__":

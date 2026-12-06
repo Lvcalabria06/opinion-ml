@@ -5,6 +5,27 @@ fica em cima. Decisões ainda abertas ficam em [`status.md`](status.md).
 
 ---
 
+## D-019 · 06/12/2026 · Agrupamento sobre o MovieLens 1M no lugar do modelo supervisionado
+
+- **Contexto:** o professor orientou que o problema do OpiniOn é de **agrupamento**: grupos de gosto,
+  distância ao centro do grupo, caminhos usuário → gênero → usuário, WCSS e silhueta. Modelos
+  supervisionados (KNN, árvore, random forest, AdaBoost, MLP) deixam de fazer sentido para a pergunta.
+- **Decisão:** a pergunta passa a ser *"duas pessoas acabaram de se encontrar; quão compatíveis são os
+  seus gostos de filmes, e em quê?"*. Dados: MovieLens 1M (6.040 usuários, 1.000.209 notas, 18 gêneros).
+  Perfil = proporção dos gêneros entre os filmes curtidos (nota ≥ 4), só com notas anteriores ao
+  instante. Modelos: K-means (baseline), hierárquico e GMM. Compatibilidade = α·sobreposição das tribos +
+  (1 − α)·cosseno dos perfis, convertida em percentil por uma régua de pares do treino. Sinal: ≥ 70
+  luz suave, ≥ 90 vibra. Split por usuário 70/15/15; validação externa pelo "gosto futuro".
+- **Escolha do modelo de produção:** maior silhueta na validação entre os modelos otimizados **estáveis**
+  (ARI médio entre folds ≥ 0,8). A Optuna sozinha escolheria o hierárquico com ligação completa e k = 2
+  (silhueta 0,285), mas ele muda muito entre folds (ARI 0,53); o K-means com k = 3 tem silhueta 0,234 e
+  ARI 0,97.
+- **Removido:** rótulo de amizade/48 h, features de encontro, modelos supervisionados, checkpoints,
+  validação da simulação, dados Amazon e Last.fm (tudo continua no histórico do Git). D-001, D-003,
+  D-005, D-014 e as decisões sobre limiar e calibração valem só para as versões anteriores.
+- **Consequência:** o MovieLens não pode ser redistribuído; fica fora do Git (`data/externo/`,
+  `data/reais/movielens/`, `data/bootstrap/`) e cada pessoa baixa o zip uma vez.
+
 ## D-018 · 28/11/2026 · Docker Compose com servidor MLflow, treino na DAG e espera da ingestão (CC8)
 
 - **Decisão:** o compose ganha um servidor MLflow com proxy de artefatos; Airflow, API e consumidor

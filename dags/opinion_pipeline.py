@@ -1,25 +1,19 @@
 """
-DAG opinion_pipeline — CC2 + CC7/CC8
+DAG opinion_pipeline — pipeline de dados (CC2) e treino do modelo de produção (CC7/CC8)
 
-    ingestao ──┬── compatibilidade ──┐               ┌── resumo
-               ├── features ─────────┼── preparacao ─┤
-               └── label ────────────┘               └── treino
+    ingestao ── perfis ── experimentos ── treino_producao
 
 ingestao         extrai do banco operacional (encontros recebidos via MQTT + histórico do app)
                  para data/staging/, com checagens de consistência
-compatibilidade  similaridade de gosto entre os dois usuários, só com avaliações anteriores
-features         encontro, contexto, perfil e relação, "até o instante do encontro"
-label            conectou = interação entre os dois em até 48 h após o fim
-preparacao       split temporal + purga, imputação, one-hot, checagens de qualidade,
-                 grava data/processed/dataset_modelo.parquet (entrada do CC3)
-resumo           registra no log o tamanho e a taxa de conexão de cada split
-treino           reajusta o modelo escolhido no CC5/CC6 com os dados novos, calibra e registra no MLflow
-                 (opinion-producao-lastfm); só promove para @producao se superar a regra simples na
-                 validação. A API e o consumidor MQTT passam a usar a nova versão sozinhos.
+perfis           perfil de gosto (18 gêneros) com as notas anteriores aos encontros e o split por usuário
+                 → data/processed/perfis.parquet
+experimentos     baseline (K-means, k = 2…15), comparação (K-means x hierárquico x GMM + estabilidade) e
+                 otimização (Optuna), registrados no MLflow → data/processed/resultados_modelo.json
+treino_producao  escolhe τ, α, régua e cortes, mede o teste e registra opinion-agrupamento@producao.
+                 A API e o consumidor MQTT passam a usar a nova versão sozinhos.
                  Desligue com OPINION_TREINAR_NA_DAG=0.
 
-Roda todo dia (encontros novos chegam o tempo todo pela pulseira). Para disparar na mão:
-botão "Trigger" na interface, ou  airflow dags test opinion_pipeline
+Roda todo dia. Para disparar na mão: botão "Trigger" na interface, ou  airflow dags test opinion_pipeline
 """
 from __future__ import annotations
 
@@ -43,13 +37,13 @@ FONTE = os.getenv("OPINION_FONTE", "banco")   # "banco" (padrão) ou "arquivos" 
 
 @dag(
     dag_id="opinion_pipeline",
-    description="OpiniOn — encontros da pulseira -> features sem informação do futuro -> dataset do modelo",
+    description="OpiniOn — encontros e notas -> perfis de gosto -> agrupamento -> modelo de produção",
     schedule="@daily",
     start_date=datetime(2026, 10, 1),
     catchup=False,
     max_active_runs=1,
     default_args={"owner": "cc-opinion", "retries": 1, "retry_delay": timedelta(minutes=2)},
-    tags=["opinion", "cc2", "cc7", "ml"],
+    tags=["opinion", "cc2", "cc7", "agrupamento"],
 )
 def opinion_pipeline():
 
@@ -61,56 +55,33 @@ def opinion_pipeline():
         return {k: v for k, v in r.items() if k != "linhas"}
 
     @task
-    def compatibilidade(_: dict) -> dict:
-        from opinion.pipeline.executar import etapa_compatibilidade
-        return etapa_compatibilidade()
+    def perfis(_: dict) -> dict:
+        from opinion.pipeline.executar import etapa_perfis
+        return etapa_perfis()
 
     @task
-    def features(_: dict) -> dict:
-        from opinion.pipeline.executar import etapa_features
-        return etapa_features()
+    def experimentos(_: dict) -> dict:
+        from opinion.modelo import config
+        from opinion.modelo.experimentos import baseline, comparar, otimizar
+        cfg = config()
+        b, _c, o = baseline(cfg), comparar(cfg), otimizar(cfg)
+        return {"k_baseline": b["k_escolhido"],
+                "otimizacao": {t: {"params": v["params"], "silhueta_validacao": round(v["silhueta_validacao"], 4)}
+                               for t, v in o.items()}}
 
     @task
-    def label(_: dict) -> dict:
-        from opinion.pipeline.executar import etapa_label
-        return etapa_label()
-
-    @task
-    def preparacao(c: dict, f: dict, lb: dict) -> dict:
-        from opinion.pipeline.executar import etapa_preparacao
-        meta = etapa_preparacao()
-        return {k: meta[k] for k in ("dataset_modelo", "taxa_conexao", "por_split", "corte_dos_dados",
-                                     "encontros_sem_label_ainda", "encontros_purgados_fronteira",
-                                     "concordancia_label_referencia")}
-
-    @task
-    def resumo(meta: dict) -> None:
-        print("=" * 60)
-        print(f"Dataset do modelo: {meta['dataset_modelo']:,} encontros | taxa de conexão {meta['taxa_conexao']:.1%}")
-        for s, v in meta["por_split"].items():
-            print(f"  {s:<10} {v['encontros']:>7,} encontros  {v['taxa_conexao']:.1%} conectou  {v['pares']:,} pares")
-        print(f"Aguardando 48 h para ter label: {meta['encontros_sem_label_ainda']:,} encontros")
-        print(f"Removidos na fronteira treino/validação: {meta['encontros_purgados_fronteira']:,}")
-        print("=" * 60)
-
-    @task
-    def treino(meta: dict) -> dict:
+    def treino_producao(_: dict) -> dict:
         if os.getenv("OPINION_TREINAR_NA_DAG", "1") == "0":
             print("Treino desligado (OPINION_TREINAR_NA_DAG=0)")
-            return {"promovido": False}
+            return {"registrado": False}
         from opinion.modelo.producao import treinar_producao
         r = treinar_producao()
-        k = r["metrica"]
-        print(f"Modelo {r['familia']} {r['params']} | {k} validação "
-              f"{r['validacao'][k]:.3f} (regra {r['regra_validacao'][k]:.3f})"
-              f" | {r['mlflow_modelo']} v{r['mlflow_versao']} "
-              f"{'PROMOVIDO' if r['promovido'] else 'não promovido'}")
-        return {"versao": r["mlflow_versao"], "promovido": r["promovido"], "limiar": r["limiar"]}
+        print(f"Produção: {r['tipo']} k={r['k']} τ={r['tau']} α={r['alfa']} | Spearman validação "
+              f"{r['spearman_validacao']:.3f} | teste: silhueta {r['teste']['silhueta']:.3f}, "
+              f"Spearman {r['teste']['spearman']:.3f} | {r.get('registro')}")
+        return {"tipo": r["tipo"], "k": r["k"], "registro": r.get("registro")}
 
-    base = ingestao()
-    meta = preparacao(compatibilidade(base), features(base), label(base))
-    resumo(meta)
-    treino(meta)
+    treino_producao(experimentos(perfis(ingestao())))
 
 
 opinion_pipeline()

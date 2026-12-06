@@ -4,61 +4,66 @@
 > (feita, em revisão, bloqueada) ou quando uma decisão for tomada. Decisões com justificativa
 > vão também para [`decisoes.md`](decisoes.md).
 
-Última atualização: **28/11/2026**. Versão atual: experimento Last.fm (rótulo = amizade real, [D-014](decisoes.md)).
+Última atualização: **06/12/2026**. Versão atual: **agrupamento sobre o MovieLens 1M** ([D-019](decisoes.md)).
+As versões supervisionadas (Amazon e Last.fm) saíram do código e ficam no histórico do Git.
 
 ## Entregas e estado atual
 
 | Entrega | Estado | Referência |
 |---|---|---|
-| CC1, pulseira virtual, MQTT, ingestão e Checkpoint 1 | Implementado; replay testado com PostgreSQL em 28/11 | [Contrato MQTT](contrato_mqtt.md) |
-| CC2, pipeline e dados preparados | Implementado; DAG testada no Airflow 3.1 em 28/11 | [Dicionário de dados](dicionario_dados.md) |
-| CC3, baseline e Checkpoint 2 | Implementado | `src/opinion/modelo/treinar.py`, `src/opinion/checkpoint2.py` |
-| CC4, comparação de 7 famílias (inclui KNN, AdaBoost e MLP) | Implementado | [Comparação](comparacao_modelos.md) |
-| CC5, Optuna na LR e na RF | Implementado | [Otimização](otimizacao.md) |
-| CC6, validação cruzada agrupada por par | Implementado | [Validação cruzada](validacao_cruzada.md) |
-| CC7, consumidor MQTT, sinal de volta à pulseira, API, retreino na DAG | Implementado e testado de ponta a ponta | `src/opinion/inferencia*.py`, `api/` |
-| CC8, Docker Compose completo | Testado com `docker compose up --build` em 28/11 (macOS, Apple Silicon): DAG, MLflow, inferência, API e dashboard OK | `docker-compose.yml` |
-| CC9, dashboard | Implementado | `app/` |
-| Relatório SBC | Gerado | [`reports/relatorio_opinion.pdf`](../reports/relatorio_opinion.pdf) |
-| README e Google Sites | Nome, membros e link preenchidos; faltam usuários do GitHub de 2 membros | [README](../README.md) · [conteúdo do site](google_sites.md) |
+| CC1, pulseira virtual, MQTT, ingestão | Implementado; encontros simulados ao acaso entre os usuários do MovieLens | [Contrato MQTT](contrato_mqtt.md) |
+| CC2, pipeline (ingestão → perfis) e EDA | Implementado; notebook executado | [`notebooks/eda_movielens.ipynb`](../notebooks/eda_movielens.ipynb) · [Dicionário](dicionario_dados.md) |
+| CC3, baseline K-means no MLflow | Implementado | `python -m opinion.modelo.experimentos baseline` |
+| CC4, K-means × hierárquico × GMM | Implementado | `... experimentos comparar` |
+| CC5, Optuna (TPE) por modelo | Implementado | `... experimentos otimizar` |
+| CC6, estabilidade (ARI em 5 folds), treino × validação, gosto futuro | Implementado | `src/opinion/modelo/metricas.py` |
+| CC7, consumidor MQTT, feedback às duas pulseiras, API, retreino na DAG | Implementado e testado com dados reais (API) | `src/opinion/inferencia*.py`, `api/` |
+| CC8, Docker Compose | Testado de ponta a ponta (ver "Docker" abaixo) | `docker-compose.yml` |
+| CC9, dashboard | Provisório (uma página); o definitivo é de outra equipe, pela [especificação](https://claude.ai/artifact/3oeCT3nMEe9u5hRUWwYCjA) | `app/` |
+| Relatório SBC | Reescrito com os números abaixo; falta compilar o PDF | `reports/` |
 
-## Resultados principais (PR-AUC em todos os encontros, teste)
+## Resultados (06/12/2026)
 
-Teste: 24.497 encontros, 184 entre pares amigos (prevalência 0,0075).
+Dados: 6.040 usuários, 6.039 com perfil; split por usuário 4.227 / 906 / 906.
 
-| Modelo | Validação | Teste | Validação cruzada |
-|---|---|---|---|
-| Regressão logística do CC5, calibrada (**produção**) | 0,065 | 0,061 | 0,061 ± 0,008 |
-| Random Forest (escolhida no CC4 e no CC5 pela validação) | 0,070 | 0,053 | 0,058 ± 0,007 |
-| Regra simples (`compat_score`) | 0,027 | 0,027 | 0,027 ± 0,003 |
-| Acaso (prevalência) | — | 0,008 | 0,008 |
+**Escolha do k (K-means, validação):** a silhueta é máxima em k = 3 (0,234); o WCSS não tem cotovelo nítido.
+A partir de k = 5 aparece uma tribo com ~2% dos usuários (abaixo do mínimo de 3%).
 
-No ponto de operação (teste), o modelo de produção acerta 11,0% dos sinais, contra 4,8% da regra, sinalizando ~1,2% dos encontros.
+**Comparação (cada modelo no seu melhor k, validação):**
 
-## O que ainda falta
+| Modelo | k | Silhueta | Davies-Bouldin | Calinski-Harabasz | Estabilidade (ARI médio) |
+|---|---|---|---|---|---|
+| K-means | 3 | 0,234 | 1,36 | 271 | **0,97** |
+| Hierárquico (Ward) | 3 | 0,210 | 1,43 | 258 | 0,58 |
+| GMM (diag) | 2 | 0,233 | 2,00 | 159 | 0,75 |
 
-### Para a equipe
+**Optuna:** o melhor hierárquico (ligação completa, k = 2) chega a silhueta 0,285, mas é instável (ARI
+0,53). Com a regra "estável primeiro" (ARI ≥ 0,8), a produção é o **K-means com k = 3**.
 
+**Produção:** τ = 0,01 e α = 0 (só o cosseno; a sobreposição das tribos não melhorou a verificação do gosto
+futuro). Tribos: Drama & Guerra (39%), Comédia & Romance (23%), Ação & Ficção científica (38%).
+Teste: silhueta 0,235 (treino 0,244, sem sinal de superajuste).
 
-- **Conferir o template do relatório** com o anexo da especificação ([`reports/README.md`](../reports/README.md)).
-- **Google Sites:** publicar o conteúdo de [`google_sites.md`](google_sites.md).
-- **Validação do professor** para a troca do problema (interação em 48 h → amizade).
+**Verificação complementar do gosto futuro** (agrupamento não tem resposta certa; a avaliação do modelo são
+as métricas acima, e esta verificação só olha a utilidade para o produto): a correlação de Spearman entre a compatibilidade e a concordância
+futura é **fraca**: 0,070 na validação (1.270 pares) e 0,044 no teste (1.197 pares). No teste, a
+concordância média é 0,739 sem sinal, 0,751 com luz suave e 0,747 com vibração. Os cortes 70/90 foram
+mantidos por decisão de produto (fração de encontros sinalizados), não porque a curva os justifica.
+Leitura: perfis por gênero dizem pouco sobre a nota exata que duas pessoas darão ao mesmo filme.
 
-### Para fechar com o Design
+## Docker
 
-| Decisão | Proposta da equipe de ML | Impacto |
-|---|---|---|
-| A pulseira deve sinalizar quem já é amigo? | hoje sinaliza pela chance, sem olhar a amizade | decisão de produto |
-| Duração mínima antes do sinal | aviso de afinidade no início; sinal do modelo no fim | política de sinal |
-| Custo de um sinal errado | F0,5 (precisão vale o dobro) | define o limiar |
-| Padrões físicos do tópico `feedback` | `luz_suave` (leve) e `luz_pulsante` (perceptível) | Design |
+A subida completa com `docker compose up --build` foi testada em 06/12/2026 (Windows, Docker Desktop com
+8 GB): carga e reprodução terminaram com código 0, os 25.200 encontros chegaram ao banco, a DAG rodou com
+sucesso em ~6,5 min e registrou `opinion-agrupamento@producao`, a API e o dashboard responderam 200 e o
+consumidor calculou ~25,5 mil encontros (latência média 5,6 ms), mandando o sinal às duas pulseiras. Na
+primeira tentativa, o servidor do MLflow foi encerrado por falta de memória no meio dos experimentos; ele
+passou a rodar com `--workers 1`. Detalhes na seção "Como rodar" do [README](../README.md).
 
-### Limitações conhecidas
+## Pendências
 
-Sem datas de amizade não há split temporal e pode haver causalidade reversa; os encontros são simulados
-e independentes da amizade; ~1,9 mil usuários; licença não comercial do HetRec 2011.
-
-### Próximo passo de dados
-
-Semana 16: testes do protótipo do Design com pessoas reais. Os encontros reais entram pelo mesmo MQTT e
-pelo mesmo pipeline; refazer CC4–CC6 com eles.
+- Compilar o PDF do relatório (`reports/latex/`) e conferir as figuras.
+- Dashboard definitivo (outra equipe).
+- Confirmação por escrito do professor de que a comparação pode ser só entre modelos de agrupamento.
+- Possível melhoria a discutir: perfis que diferenciem melhor as pessoas (ex.: ponderar gêneros pela
+  raridade) para fortalecer a verificação do gosto futuro.

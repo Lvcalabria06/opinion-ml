@@ -7,18 +7,18 @@ O protótipo atual implementa este contrato. A integração com a pulseira físi
 |---|---|---|---|
 | `opinion/pulseira/{id}/proximidade` | pulseira → backend | 1 | ao detectar o início de um encontro |
 | `opinion/pulseira/{id}/encontro` | pulseira → backend | 1 | ao fim de um encontro |
-| `opinion/pulseira/{id}/interesse` | pulseira → backend | 1 | usuário toca na pulseira |
+| `opinion/pulseira/{id}/interesse` | pulseira → backend | 1 | usuário toca na pulseira (aceito e gravado; o bootstrap atual não gera) |
 | `opinion/pulseira/{id}/status` | pulseira → backend | 1 | usuário troca o modo de descoberta |
-| `opinion/pulseira/{id}/feedback` | backend → pulseira | 1 | aviso por afinidade alta (na proximidade) e sinal do modelo (após o encontro) |
+| `opinion/pulseira/{id}/feedback` | backend → pulseira | 1 | compatibilidade do par e nível do sinal, logo após a `proximidade` |
 
-`{id}` é o identificador da pulseira (`PUL-0001`). O backend sabe de quem é cada pulseira.
+`{id}` é o identificador da pulseira (`pl-0001`). O backend sabe de quem é cada pulseira.
 
 ## IDs anônimos e rotativos
 
 Os usuários aparecem nas mensagens como `u-` + 10 caracteres, por exemplo `u-3f9a1c2b7e`:
 
 ```
-token = "u-" + HMAC-SHA256(segredo, "usr-00017|2026-11-03")[:10]
+token = "u-" + HMAC-SHA256(segredo, "usr-0017|2026-11-03")[:10]
 ```
 
 O token **muda todo dia**. É isso que uma pulseira anuncia por Bluetooth e o que a outra
@@ -69,31 +69,21 @@ encontros**. O histórico de modos alimenta a taxa de silenciamento (seção 3.2
 
 ## `feedback` (implementado no backend; padrão físico em validação com o Design)
 
-```json
-{"v": 1, "encontro_id": "e-001042", "nivel": "periferico_leve", "padrao": "luz_suave",
- "midias": ["musica"], "mensagem": "Alguém por perto tem alta afinidade com você em música.", "ts": "2026-11-03T19:42:10"}
-```
-
-`nivel`: `nenhum`, `periferico_leve` ou `periferico_perceptivel` (faixas da seção 4.5).
-`midias` contém todas as categorias que atingiram o corte. A mensagem vai para o tópico
-da pulseira publicadora. O backend registra o id do encontro para evitar repetir o aviso
-em reentregas da detecção. O padrão físico de luz segue em validação com Design.
-
-### Sinal do modelo após o encontro (`tipo: previsao_amizade`, CC7)
-
-Publicado no mesmo tópico pelo consumidor de inferência (`python -m opinion.inferencia_mqtt`)
-quando a chance estimada de amizade (rótulo do experimento Last.fm) passa do limiar do modelo de produção:
+Publicado pelo consumidor de inferência (`python -m opinion.inferencia_mqtt`) assim que chega uma
+`proximidade`, para as **duas** pulseiras do par:
 
 ```json
-{"v": 1, "tipo": "previsao_amizade", "encontro_id": "e-live-1a2b3c4d", "nivel": "periferico_perceptivel",
- "padrao": "luz_pulsante", "probabilidade": 0.31, "midias": ["musica"],
- "mensagem": "Vocês têm boa chance de se tornar amigos no OpiniON. Que tal ver o perfil?", "ts": "2026-11-27T19:57:35"}
+{"v": 1, "tipo": "compatibilidade", "encontro_id": "e-live-1a2b3c4d", "nivel": "periferico_perceptivel",
+ "padrao": "vibracao", "compatibilidade": 92, "generos": ["Sci-Fi", "Thriller"],
+ "mensagem": "Vocês são 92% compatíveis. Conectam-se por Ficção científica e Suspense.", "ts": "2026-12-06T19:57:35"}
 ```
 
-`nivel` segue as faixas da seção 4.5: `periferico_leve` a partir do limiar e
-`periferico_perceptivel` a partir de 1,5 × limiar (`config/modelo.yaml → producao`). Abaixo do
-limiar nada é enviado. Pulseiras em modo `pausado` não recebem o sinal; a inferência é gravada
-mesmo assim em `inferencias`. Mensagens sem `tipo` são o aviso de afinidade.
+`compatibilidade` é o percentil do par entre pares sorteados do treino (0–100). `nivel` vem dos cortes
+de `config/modelo.yaml`: `periferico_leve` (luz suave) a partir de 70 e `periferico_perceptivel`
+(vibra) a partir de 90; abaixo disso, `nenhum` (a mensagem é enviada mesmo assim, e a pulseira não
+faz nada). Se um dos dois não tem notas suficientes, `compatibilidade` é `null` e o nível é `nenhum`.
+Pulseiras em modo `pausado` não recebem o sinal; a inferência é gravada em `inferencias` de qualquer
+forma. Na API e no dashboard os níveis se chamam `nada`, `luz_suave` e `vibra`.
 
 ## O que o serviço de ingestão faz com cada mensagem
 
@@ -101,5 +91,5 @@ mesmo assim em `inferencias`. Mensagens sem `tipo` são o aviso de afinidade.
 2. Valida os campos acima.
 3. Traduz os tokens para usuários. Token desconhecido é rejeitado.
 4. Confere se o token do publicador é do dono da pulseira do tópico.
-5. Em `proximidade`, consulta avaliações anteriores e publica `feedback` se alguma categoria superar o corte. Registra o aviso em `avisos_proximidade` para deduplicar.
+5. Em `proximidade`, só registra a mensagem: quem calcula e devolve o `feedback` é o consumidor de inferência.
 6. Grava `encontro`, `interesse` e `status` nas tabelas operacionais. Reentregas são ignoradas.

@@ -1,32 +1,33 @@
-# api/ — API de inferência (CC7)
+# api/ — API de compatibilidade (CC7)
 
-FastAPI em `api/main.py`. Recebe um encontro e devolve a **chance de os dois usuários serem amigos**
-(rótulo do experimento Last.fm), usando o modelo de produção do MLflow
-(`opinion-producao-lastfm@producao`; na falta dele, `opinion-cc5-lastfm@melhor`,
-`opinion-cc4-lastfm@melhor` ou o baseline `opinion-baseline-cc3-lastfm@champion`).
+FastAPI em `api/main.py`. Diz **quão compatíveis são os gostos de filmes de duas pessoas, e em quê**, com o
+modelo de produção `opinion-agrupamento@producao` do MLflow (ou a cópia em `data/processed/modelo_producao.pkl`).
+As rotas seguem a seção 10 da especificação do dashboard.
 
 ```bash
 uvicorn api.main:app --port 8000          # da raiz; documentação interativa em http://localhost:8000/docs
 ```
 
-| Rota | O que faz |
+| Rota | O que devolve |
 |---|---|
-| `GET /saude` | estado da API, do banco e do modelo |
-| `GET /modelo` | modelo servido, limiar, calibração e métricas de validação/teste |
-| `POST /prever` | encontro no formato do contrato MQTT (IDs anônimos do dia) → chance de amizade, nível do sinal, afinidade por mídia |
-| `POST /prever/usuarios` | o mesmo com IDs reais (`usr-…`), para demonstração |
-| `GET /inferencias` | últimas inferências gravadas (consumidor MQTT e API) |
-| `GET /encontros/recentes` | últimos encontros gravados pela ingestão, com o aviso de afinidade |
-| `GET /indicadores` | taxa de conversão (pares amigos), precisão dos sinais e taxa de silenciamento |
+| `GET /saude` | estado da API, do banco e do modelo (sempre 200) |
+| `POST /compatibilidade` | `{usuario_a, usuario_b, instante?}` → compatibilidade 0–100, nível (`nada`, `luz_suave`, `vibra`), gêneros que conectam, tribo e pertença de cada um, os dois perfis, caminhos e cortes |
+| `GET /encontros/recentes?limite=50` | últimos encontros calculados pelo consumidor MQTT, no formato de `/compatibilidade` + horário e local |
+| `GET /usuarios/{id}` | perfil (18 gêneros), tribo, pertença a cada tribo, número de notas, idade e sexo |
+| `GET /tribos` | id, nome, cor, tamanho, gêneros principais, perfil médio, idade média e % por sexo |
+| `GET /mapa?amostra=2000` | projeção 2D (PCA) dos perfis com a tribo de cada ponto e os centros |
+| `GET /modelo` | `resultados_modelo.json`: métricas por k, comparação, estabilidade, Optuna, curva dos cortes, gosto futuro e o modelo servido |
+| `GET /dados/resumo` | contagens e distribuições da análise de dados |
+| `GET /indicadores` | encontros por minuto, % por nível, compatibilidade média, latência e mensagens rejeitadas |
 
-Exemplo (`usr-01071` e `usr-01253` são amigos no Last.fm; a resposta traz `ja_sao_amigos` só como verificação, isso não entra no modelo):
+Erros: mesma pessoa nos dois lados → 422; usuário inexistente ou sem notas → 404; sem modelo treinado → 503.
 
 ```bash
-curl -X POST localhost:8000/prever/usuarios -H 'content-type: application/json' \
-     -d '{"usuario_a": "usr-01071", "usuario_b": "usr-01253", "local": "cinema", "duracao_s": 600}'
+curl -X POST localhost:8000/compatibilidade -H 'content-type: application/json' \
+     -d '{"usuario_a": "usr-0012", "usuario_b": "usr-0345"}'
 ```
 
-As features são calculadas por `opinion.inferencia.Inferencia`, com as mesmas funções do pipeline do
-CC2 e só com dados anteriores ao início do encontro. Os dados (banco) e o modelo são recarregados a
-cada `OPINION_RECARREGAR_S` segundos (padrão 120): um modelo novo promovido pela DAG entra sozinho.
-O consumo automático dos encontros da pulseira fica em `src/opinion/inferencia_mqtt.py`.
+O perfil é calculado por `opinion.inferencia.Inferencia` com a mesma função do pipeline
+(`perfil_generos`), só com notas anteriores a `instante` (padrão: agora). Dados e modelo são recarregados
+a cada `OPINION_RECARREGAR_S` segundos (padrão 120): um modelo novo registrado pela DAG entra sozinho.
+O cálculo automático dos encontros da pulseira fica em `src/opinion/inferencia_mqtt.py`.

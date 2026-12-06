@@ -11,7 +11,7 @@
 
 \sloppy
 
-\title{OpiniON: previsão de amizade entre pessoas que se\\ encontram, a partir de uma pulseira de proximidade}
+\title{OpiniON: compatibilidade de gosto entre pessoas que se\\ encontram, por agrupamento de perfis de filmes}
 
 \author{João Pedro\inst{1}, Lucas Calabria\inst{1}, Maria Júlia Dantas\inst{1},
   Maria Luíza Dantas\inst{1},\\ Fábio André Oliveira Lins\inst{1},
@@ -26,28 +26,29 @@
 \maketitle
 
 \begin{abstract}
-  OpiniON is a social platform built around taste. A wristband detects when two users are close to
-  each other, and the backend must decide whether to signal the encounter. We built the full machine
-  learning pipeline that answers ``two users have just met: how likely are they to be friends?'', using
-  real users, listening histories and friendships from the HetRec 2011 Last.fm dataset and simulated
-  encounters: a virtual wristband publishing over MQTT, ingestion into PostgreSQL, an Airflow pipeline,
-  seven model families, Bayesian optimization and grouped cross-validation tracked in MLflow, and an
-  inference service, API and dashboard deployed with Docker Compose. With a prevalence of 0.0075, the
-  calibrated logistic regression in production reaches a PR-AUC of 0.061 on the test pairs (0.061 $\pm$
-  0.008 in cross-validation), against 0.027 for a taste-similarity rule.
+  OpiniON is a social platform built around taste. A wristband detects when two users are close to each
+  other, and the backend answers ``two people have just met: how compatible are their movie tastes, and in
+  what?''. Each user becomes an 18-genre taste profile built from the MovieLens 1M ratings given before the
+  encounter; a clustering model places people in taste tribes, and the pair's compatibility is reported as a
+  percentile together with the genres that connect them. We compared K-means, hierarchical clustering and
+  Gaussian mixtures with WCSS, silhouette, Davies-Bouldin, Calinski-Harabasz and stability across folds
+  (ARI), tuned them with Optuna and tracked everything in MLflow. Production uses K-means with three tribes
+  (validation silhouette 0.234, mean ARI 0.97). A complementary check on future ratings shows that the
+  compatibility signal is real but weak (Spearman 0.044 on the test pairs). The whole solution, from a
+  virtual wristband over MQTT to the API and dashboard, is deployed with Docker Compose.
 \end{abstract}
 
 \begin{resumo}
   O OpiniON é uma plataforma social construída em torno do gosto. Uma pulseira detecta quando dois
-  usuários estão próximos e o sistema precisa decidir se o encontro merece um sinal. Construímos o
-  pipeline completo de aprendizado de máquina que responde ``dois usuários acabaram de se encontrar:
-  qual a chance de eles serem amigos?'', com usuários, históricos de escuta e amizades reais do
-  HetRec 2011 Last.fm e encontros simulados: pulseira virtual publicando via MQTT, ingestão em
-  PostgreSQL, pipeline no Airflow, sete famílias de modelos, otimização bayesiana e validação cruzada
-  agrupada registradas no MLflow, além de serviço de inferência, API e dashboard implantados com Docker
-  Compose. Com prevalência de 0,0075, a regressão logística calibrada em produção alcança PR-AUC de
-  0,061 nos pares de teste (0,061 $\pm$ 0,008 na validação cruzada), contra 0,027 de uma regra de
-  afinidade de gosto.
+  usuários estão próximos, e o sistema responde ``duas pessoas acabaram de se encontrar: quão compatíveis
+  são os seus gostos de filmes, e em quê?''. Cada usuário vira um perfil de gosto em 18 gêneros, feito das
+  notas do MovieLens 1M dadas antes do encontro; um modelo de agrupamento posiciona as pessoas em tribos de
+  gosto, e a compatibilidade do par sai como percentil, com os gêneros que as conectam. Comparamos K-means,
+  agrupamento hierárquico e misturas de gaussianas com WCSS, silhueta, Davies-Bouldin, Calinski-Harabasz e
+  estabilidade entre folds (ARI), otimizamos com o Optuna e registramos tudo no MLflow. A produção usa o
+  K-means com três tribos (silhueta de validação 0,234, ARI médio 0,97). Uma verificação complementar nas
+  notas futuras mostra que o sinal de compatibilidade é real, mas fraco (Spearman 0,044 nos pares de teste). A
+  solução inteira, da pulseira virtual via MQTT à API e ao dashboard, é implantada com Docker Compose.
 \end{resumo}
 
 \section{Introdução}
@@ -55,41 +56,44 @@
 Plataformas de recomendação costumam sugerir obras. O OpiniON propõe também aproximar pessoas, no
 momento em que elas estão fisicamente próximas: no cinema, na livraria, no campus ou numa convenção de
 jogos. A equipe de Design desenvolve uma pulseira que detecta a proximidade por Bluetooth e emite sinais
-discretos de luz. A equipe de Ciência da Computação ficou responsável por decidir \emph{quando}
-sinalizar.
+discretos. A equipe de Ciência da Computação ficou responsável por decidir o que sinalizar.
 
-Um sinal em excesso cansa o usuário e leva ao silenciamento da pulseira; um sinal ausente desperdiça
-uma conexão. Por isso formulamos o problema como uma estimativa de probabilidade: dado um encontro que
-acabou de terminar, qual a chance de os dois usuários serem amigos? A amizade serve como sinal de que
-o par tem afinidade suficiente para uma conexão no app.
-
-Este relatório descreve a solução entregue nos requisitos CC1 a CC9: dados e infraestrutura de
-aquisição, pipeline, modelos, otimização, validação, integração, implantação e visualização. O código
-está em \url{https://github.com/Lvcalabria06/opinion-ml}.
+A pergunta do modelo é: \emph{duas pessoas acabaram de se encontrar; quão compatíveis são os seus gostos de
+filmes, e em quê?} Não existe um rótulo de ``compatível'' para aprender, por isso, por orientação do
+professor, o problema é tratado como \textbf{agrupamento}: as pessoas são posicionadas em tribos de gosto e a
+compatibilidade sai da posição das duas. A saída é um número de 0 a 100 (``vocês são mais compatíveis que
+X\% dos pares''), os gêneros que conectam o par e o sinal da pulseira: luz suave a partir de 70 e vibração
+a partir de 90. As seções seguintes descrevem os dados, a arquitetura, a modelagem (requisitos CC3 a CC6),
+a integração e a implantação (CC7 a CC9) e as limitações.
 
 \section{Dados}
 
-Não há usuários reais do OpiniON nem pulseira física. Para que gosto e amizades não fossem inventados,
-usamos o HetRec 2011 Last.fm \cite{cantador2011hetrec}: 1.892 usuários, 17.632 artistas, 92.834 pares
-usuário--artista com contagem de escutas e 12.717 amizades bidirecionais. Cada artista vira uma obra
-de música; a nota de 1 a 5 é o quintil das escutas dentro de cada usuário; os gêneros vêm das tags mais
-usadas. A versão anterior do projeto usava a Amazon Reviews 2023 \cite{hou2024bridging}, que não tem
-amizades, e por isso o rótulo precisava ser simulado.
+Usamos o MovieLens 1M \cite{harper2015movielens}: 6.040 usuários, 3.883 filmes e 1.000.209 notas de 1 a 5,
+em 18 gêneros. As datas das notas foram deslocadas para que a última caia em 05/07/2026; idade, sexo e
+profissão existem, mas só descrevem as tribos e nunca entram no modelo. A licença proíbe redistribuição,
+então os dados e tudo o que deriva deles ficam fora do repositório, e um teste automático garante isso.
 
-Sobre esses usuários, um simulador gera 12 semanas de encontros (162.897), em quatro tipos de local. Os
-encontros são \textbf{independentes da amizade}: o simulador não sabe quem é amigo de quem. O rótulo
-\texttt{conectou} vale 1 quando o par é amigo no Last.fm, o que ocorre em 0,76\% dos encontros. Como as
-amizades não têm data, o rótulo é estático: as métricas medem o quanto o gosto musical e o contexto do
-encontro acompanham a amizade, não que o encontro a causou. Pode haver causalidade reversa (amigos
-influenciam o gosto um do outro).
+Ainda não há pulseira física. Os encontros são \textbf{simulados}: 25.200 encontros em 12 semanas a partir de
+06/07/2026, sorteando pares de usuários ao acaso, com local, duração e intensidade de sinal (RSSI) sorteados
+de faixas plausíveis. O sorteio não olha o gosto, então os encontros não carregam informação sobre a
+compatibilidade; só as notas são reais.
+
+O \textbf{perfil de gosto} de uma pessoa num instante é a fração de cada gênero entre os filmes que ela
+curtiu (nota $\ge$ 4, ou $\ge$ 3 se não houver nenhuma) \emph{antes} desse instante; um filme com vários
+gêneros divide o seu peso entre eles, e o perfil soma 1. Dos 6.040 usuários, 6.039 têm perfil. A análise
+exploratória (notebook \texttt{eda\_movielens.ipynb}) mostra Drama e Comédia dominando, e gêneros como
+ficção científica, fantasia, ação, guerra e aventura com proporção entre homens e mulheres de 1,4 a 1,7
+vez, um dos motivos de a demografia ficar fora do perfil. Os usuários foram divididos em treino (70\%,
+4.227), validação (15\%, 906) e teste (15\%, 906); toda escolha é feita na validação, e o teste é medido uma
+vez, no fim.
 
 \section{Arquitetura da solução}
 
-A Figura~\ref{fig:arquitetura} resume o fluxo. A pulseira virtual publica quatro tipos de mensagem num
-broker MQTT (Mosquitto): \texttt{proximidade} no início do encontro, \texttt{encontro} no fim (com
-duração e RSSI médio), \texttt{interesse} e \texttt{status} (modo de descoberta). Os usuários aparecem
-como identificadores anônimos que mudam todo dia (HMAC do usuário e da data com um segredo do servidor),
-e só o backend consegue traduzi-los.
+A Figura~\ref{fig:arquitetura} resume o fluxo. A pulseira virtual publica no broker MQTT (Mosquitto)
+\texttt{proximidade} no início do encontro, \texttt{encontro} no fim (com duração e RSSI médio) e
+\texttt{status} (pausa da pulseira). Os usuários aparecem como identificadores anônimos que mudam todo dia,
+e só o backend consegue traduzi-los. A ingestão valida cada mensagem contra o contrato, deduplica as
+reentregas e grava no PostgreSQL.
 
 \begin{figure}[!htbp]
 \centering
@@ -104,7 +108,7 @@ e só o backend consegue traduzi-los.
   \node[caixa] (db) at (10.2,0) {PostgreSQL};
   \node[caixa] (inf) at (3.4,-2.1) {Consumidor de\\inferência};
   \node[caixa] (ml) at (6.8,-2.1) {MLflow};
-  \node[caixa] (af) at (10.2,-2.1) {Airflow\\(pipeline + treino)};
+  \node[caixa] (af) at (10.2,-2.1) {Airflow\\(perfis + treino)};
   \node[caixa] (dash) at (3.4,-4.2) {Dashboard\\(Streamlit)};
   \node[caixa] (api) at (6.8,-4.2) {API\\(FastAPI)};
   \draw[seta] (pul) -- node[rot, above=2pt]{eventos} (mqtt);
@@ -123,158 +127,144 @@ e só o backend consegue traduzi-los.
 \label{fig:arquitetura}
 \end{figure}
 
-O serviço de ingestão valida cada mensagem contra o contrato, traduz os identificadores, confere se a
-pulseira pertence ao usuário que publicou, deduplica as reentregas do QoS~1 e grava no banco. Na
-\texttt{proximidade}, ele calcula a afinidade de gosto do par e, se ela passa do corte, devolve à pulseira
-um aviso (``alguém por perto tem alta afinidade com você em música''). O modelo atua no fim do encontro,
-quando duração e intensidade do sinal Bluetooth já são conhecidas.
-
-\section{Pipeline de dados e \emph{features}}
-
-A DAG \texttt{opinion\_pipeline} do Apache Airflow tem sete tarefas: extração do banco para uma área de
-\emph{staging}, cálculo da compatibilidade de gosto, das \emph{features} do encontro e do rótulo (em
-paralelo), preparação do conjunto de modelagem, resumo e treino do modelo de produção. As mesmas funções
-são chamadas pela DAG, pelos experimentos e pelo serviço de inferência.
-
-São 42 \emph{features}: encontro (duração, RSSI, encontros anteriores do par), contexto (local, período,
-dia da semana, modo discreto), compatibilidade (similaridade de gêneros, concordância de notas,
-artistas em comum, favoritos em comum) e perfil (atividade e histórico de cada um). Toda \emph{feature}
-usa apenas dados anteriores ao início do encontro, o que um teste automatizado verifica. As
-\emph{features} de rede social (se já se seguem, número de conexões) ficam fora do modelo: com o rótulo
-de amizade, elas seriam o próprio rótulo.
-
-Sem datas de amizade, a divisão é \textbf{por par de usuários}: 70\% dos pares no treino (114.033
-encontros), 15\% na validação (24.367) e 15\% no teste (24.497), estratificada pela presença de
-positivos. Todos os encontros de um par ficam no mesmo conjunto. Escolha de modelo, de hiperparâmetros
-e do limiar acontece na validação; o teste é medido uma única vez por modelo.
-
 \section{Modelagem}
 
-\subsection{Métrica e referência}
+\subsection{Tribos e compatibilidade}
 
-Com prevalência de 0,75\% no teste, a acurácia e a ROC-AUC dizem pouco. A métrica de escolha é a área
-sob a curva precisão $\times$ revocação (PR-AUC) \cite{saito2015precision}. Todo resultado é comparado
-com a \emph{regra simples}, que ordena os encontros pela afinidade de gosto, e com o acaso (a
-prevalência). O limiar do sinal maximiza o $F_{0,5}$, que pesa a precisão o dobro da revocação, porque
-um sinal errado custa mais do que um sinal perdido.
+Um modelo de agrupamento ajustado nos perfis do treino define $k$ tribos. Cada pessoa recebe uma
+\emph{pertença} a cada tribo: no K-means e no hierárquico, um \emph{softmax} de $-d^2/\tau$ sobre as
+distâncias aos centros; no GMM, a probabilidade a posteriori. A nota bruta do par combina a sobreposição das
+pertenças ($\sum_t \min(p_A^t, p_B^t)$) com o cosseno entre os perfis, com peso $\alpha$:
+$\alpha \cdot \mathrm{sobreposição} + (1-\alpha) \cdot \cos(A, B)$. Os ``caminhos'' pessoa $\to$ gênero
+$\to$ pessoa têm força $A_g \times B_g$, e os gêneros de maior força são os que conectam o par. A nota
+bruta vira percentil por uma régua de 101 quantis calculada em 100 mil pares sorteados do treino.
 
-\subsection{Comparação de modelos (CC3 e CC4)}
+\subsection{Métricas internas e escolha de $k$ (CC3)}
 
-O \emph{baseline} do CC3 foi uma regressão logística. No CC4 comparamos sete famílias no mesmo
-protocolo, com grades pequenas e fixas \cite{pedregosa2011scikit}: regressão logística, árvore de
-decisão, \emph{Random Forest}, \emph{Gradient Boosting}, KNN, AdaBoost e MLP (Tabela~\ref{tab:cc4}).
+O \emph{baseline} é o K-means \cite{pedregosa2011scikit} com $k$ de 2 a 15, avaliado na validação por WCSS,
+silhueta \cite{rousseeuw1987silhouettes}, Davies-Bouldin \cite{davies1979cluster} e Calinski-Harabasz
+\cite{calinski1974dendrite}, todos registrados no MLflow \cite{zaharia2018accelerating}. O WCSS cai sem
+cotovelo nítido; a silhueta é máxima em $k=3$ (0,234). A partir de $k=5$ aparece uma tribo com cerca de 2\%
+das pessoas, abaixo do mínimo de 3\% que adotamos para uma tribo servir de referência
+(Figura~\ref{fig:k}).
+
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=\textwidth]{figuras/escolha_k.png}
+\caption{Escolha de $k$ na validação: silhueta dos três modelos e WCSS do K-means (esquerda), tamanho da menor
+tribo (direita; tracejado em 3\%).}
+\label{fig:k}
+\end{figure}
+
+\subsection{Comparação de modelos (CC4)}
+
+Comparamos o K-means com o agrupamento hierárquico (ligação de Ward) e com a mistura de gaussianas (GMM,
+covariância diagonal), cada um no seu melhor $k$ pela silhueta na validação. Além das métricas internas,
+medimos a \textbf{estabilidade}: o modelo é reajustado em 5 partes do treino e as tribos atribuídas ao mesmo
+conjunto de pessoas são comparadas pelo índice de Rand ajustado (ARI) \cite{hubert1985comparing}. A
+Tabela~\ref{tab:comparacao} mostra que os três empatam na silhueta, mas só o K-means reencontra as mesmas
+tribos em qualquer parte dos dados.
 
 \begin{table}[!htbp]
 \centering
-\caption{PR-AUC em todos os encontros (CC4). Escolha na validação; teste medido uma vez.}
-\label{tab:cc4}
-\footnotesize
-\begin{tabular}{lccc}
+\caption{Comparação na validação, cada modelo no seu melhor $k$.}
+\label{tab:comparacao}
+\begin{tabular}{lrrrrr}
 \toprule
-Modelo & Validação & Teste (IC 95\%) & ROC-AUC (teste) \\
+Modelo & $k$ & Silhueta & Davies-Bouldin & Calinski-Harabasz & ARI médio \\
 \midrule
-Random Forest (escolhida) & 0,061 & 0,055 (0,041--0,074) & 0,833 \\
-Regressão logística & 0,061 & 0,063 (0,046--0,092) & 0,837 \\
-Árvore de decisão & 0,057 & 0,039 (0,028--0,056) & 0,741 \\
-AdaBoost & 0,051 & 0,055 (0,041--0,076) & 0,834 \\
-KNN & 0,051 & 0,056 (0,041--0,078) & 0,780 \\
-Gradient Boosting & 0,050 & 0,053 (0,039--0,078) & 0,827 \\
-MLP & 0,043 & 0,060 (0,040--0,090) & 0,816 \\
-Regra simples & 0,027 & 0,027 (0,020--0,040) & 0,724 \\
-Acaso & -- & 0,008 & 0,500 \\
+K-means & 3 & 0,234 & 1,36 & 271 & \textbf{0,97} \\
+Hierárquico (Ward) & 3 & 0,210 & 1,43 & 258 & 0,58 \\
+GMM (diagonal) & 2 & 0,233 & 2,00 & 159 & 0,75 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-A \emph{Random Forest} foi escolhida na validação, empatada com a regressão logística, e no teste a
-ordem muda. Os intervalos dos sete modelos se sobrepõem: a diferença da \emph{Random Forest} para a
-regressão logística no teste é de $-0{,}008$ (IC 95\% de $-0{,}026$ a $0{,}000$). Contra a regra
-simples, a vantagem é consistente ($+0{,}027$, IC 95\% de $+0{,}014$ a $+0{,}044$). As \emph{features}
-mais importantes em todos os modelos são os favoritos e os artistas em comum.
-
 \subsection{Otimização de hiperparâmetros (CC5)}
 
-Otimizamos a regressão logística (50 tentativas) e a \emph{Random Forest} (30) com otimização
-bayesiana pelo Optuna (amostrador TPE) \cite{akiba2019optuna}, com objetivo na validação e cada tentativa
-registrada no MLflow \cite{zaharia2018accelerating}. Os melhores pontos ficaram na borda de maior
-regularização (regressão logística com $C \approx 2 \times 10^{-5}$; floresta com profundidade 3). Na
-validação, a PR-AUC subiu para 0,065 e 0,070, mas o ganho não se transferiu ao teste (0,061 e 0,053;
-Figura~\ref{fig:cc5}): com poucos positivos, a busca se ajusta ao ruído da validação.
+Cada modelo passou por 40 tentativas de otimização bayesiana no Optuna (amostrador TPE)
+\cite{akiba2019optuna}, buscando $k$ e, conforme o modelo, a ligação do hierárquico e o tipo de covariância
+do GMM. O objetivo é a silhueta na validação, e tentativas com uma tribo menor que 3\% são descartadas. O
+melhor hierárquico (ligação completa, $k=2$) chega a silhueta 0,285, a maior de todas, mas é instável: o
+ARI entre folds varia de $-0{,}03$ a 0,99, com média 0,53 (Figura~\ref{fig:estab}). Como a mesma pessoa
+não pode mudar de tribo a cada retreino, a regra de produção é: maior silhueta na validação entre os
+modelos otimizados com ARI médio $\ge$ 0,8. Só o K-means com $k=3$ passa.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=.7\textwidth]{figuras/grade_x_optuna.png}
-\caption{Grade do CC4 $\times$ Optuna, na validação e no teste.}
-\label{fig:cc5}
+\includegraphics[width=.72\textwidth]{figuras/estabilidade_otimizados.png}
+\caption{ARI entre os 5 folds do melhor ponto de cada modelo otimizado (traço: média).}
+\label{fig:estab}
 \end{figure}
 
-\subsection{Validação cruzada (CC6)}
+\subsection{Validação (CC6)}
 
-Avaliamos os dois modelos otimizados com validação cruzada estratificada e agrupada por par
-(\texttt{StratifiedGroupKFold}, 5 folds $\times$ 3 sementes) só sobre treino e validação. A regressão
-logística teve PR-AUC de $0{,}061 \pm 0{,}008$ e a \emph{Random Forest} $0{,}058 \pm 0{,}007$
-(Figura~\ref{fig:cc6}); a diferença pareada é menor que o desvio entre folds. A regra fica em
-$0{,}027 \pm 0{,}003$. A floresta sobreajusta mais: sua PR-AUC no treino supera a da validação em
-0,018, contra $-0{,}002$ da regressão logística. As curvas de aprendizado chegam a um platô a partir de
-um quarto do treino: mais encontros do mesmo tipo trariam pouco ganho. O teste do CC5 cai dentro de um
-desvio da validação cruzada para os dois modelos.
+\textbf{Treino $\times$ validação $\times$ teste.} A silhueta do K-means de produção é 0,244 no treino,
+0,234 na validação e 0,235 no teste, sem sinal de superajuste. As tribos são Drama \& Guerra (39\% do
+treino), Comédia \& Romance (23\%) e Ação \& Ficção científica (38\%), nomeadas pelos dois gêneros que mais
+distinguem cada centro da média.
+
+\textbf{Verificação complementar: o gosto futuro.} Agrupamento não tem resposta certa, e a avaliação do modelo
+são as métricas acima. Como checagem extra de utilidade para o produto, e não como medida de acerto, usamos
+uma verificação externa e não circular: para cada pessoa, o perfil é feito com os primeiros 70\% das suas notas, e a compatibilidade do
+par é comparada com a concordância nas notas futuras dos filmes que os dois avaliaram ($1 - |\Delta|/4$,
+pares com ao menos 5 filmes em comum). Os parâmetros $\tau$ e $\alpha$ foram escolhidos por essa verificação na
+validação: $\tau = 0{,}01$ e $\alpha = 0$, isto é, a sobreposição das tribos não acrescentou nada ao cosseno
+dos perfis. A correlação de Spearman é \textbf{fraca}: 0,070 na validação (1.270 pares) e 0,044 no teste
+(1.197 pares). No teste, a concordância média é 0,739 nos pares sem sinal (59\% dos pares), 0,751 com luz
+suave (26\%) e 0,747 com vibração (14\%). A concordância sobe pouco com o corte e para de subir perto do topo
+(Figura~\ref{fig:cortes}); os cortes 70/90 foram mantidos por decisão de produto (a fração de encontros
+sinalizados), não porque a curva os justifique. A leitura honesta é que perfis por gênero dizem pouco sobre
+a nota exata que duas pessoas darão ao mesmo filme.
 
 \begin{figure}[!htbp]
 \centering
-\includegraphics[width=.75\textwidth]{figuras/estabilidade.png}
-\caption{PR-AUC por fold e semente na validação cruzada agrupada por par.}
-\label{fig:cc6}
+\includegraphics[width=.62\textwidth]{figuras/curva_cortes.png}
+\caption{Concordância futura média dos pares sinalizados em cada corte (validação).}
+\label{fig:cortes}
 \end{figure}
-
-Com desempenho igual, escolhemos para produção a \textbf{regressão logística}: é mais simples,
-explicável e não sobreajusta.
 
 \section{Integração, implantação e visualização}
 
-\textbf{Inferência (CC7).} O modelo de produção é a regressão logística do CC5, com as probabilidades
-calibradas por uma sigmoide ajustada na validação \cite{platt1999probabilistic}; a calibração não muda a
-ordenação e permite exibir a saída como chance. No teste, ele tem PR-AUC de 0,061 e Brier de 0,0073; no
-limiar escolhido, 11,0\% dos sinais vão para pares amigos, contra 4,8\% da regra, sinalizando cerca de
-1,2\% dos encontros. Um consumidor assina os tópicos \texttt{encontro}, traduz os identificadores,
-calcula as \emph{features} com as funções do pipeline e estima a chance de amizade. O resultado é
-gravado no banco e, acima do limiar, o sinal volta à pulseira pelo tópico \texttt{feedback}, em duas
-faixas (leve a partir do limiar, perceptível a partir de 1,5 vez o limiar). Pulseiras pausadas não
-recebem sinal. Cada encontro é pontuado em cerca de meio segundo. Uma API (FastAPI) expõe a mesma
-inferência e fornece os dados do dashboard. A última tarefa da DAG reajusta o modelo com os dados novos
-e só promove a nova versão se ela superar a regra simples na validação.
+\textbf{Inferência (CC7).} O modelo de produção é registrado no MLflow como
+\texttt{opinion-agrupamento@producao}, com o agrupador, a régua e os cortes. Um consumidor assina o tópico
+\texttt{proximidade}, traduz os identificadores, monta os dois perfis com a mesma função do treino e só com
+as notas anteriores ao início do encontro, calcula a compatibilidade e grava o resultado no banco. O sinal
+volta pelo tópico \texttt{feedback} às \emph{duas} pulseiras, com o nível (nenhum, luz suave ou vibração) e
+os gêneros que conectam o par; pulseiras pausadas não recebem nada. Uma API (FastAPI) expõe a mesma
+compatibilidade, as tribos, um mapa dos perfis e os indicadores. A DAG do Airflow roda a ingestão, os
+perfis, os experimentos e o treino de produção, que registra a nova versão.
 
-\textbf{Implantação (CC8).} Um único \texttt{docker compose up} sobe broker, banco, carga do histórico,
-ingestão, pulseira (reprodução das 12 semanas e depois encontros ao vivo), servidor MLflow, Airflow,
-consumidor de inferência, API, dashboard e um visualizador do banco. Validamos o fluxo de ponta a ponta
-com os mesmos serviços configurados como no \emph{compose}: os 162.897 encontros chegaram ao PostgreSQL
-sem perdas, a DAG executou as sete tarefas e registrou o modelo no MLflow, encontros gerados ao vivo
-foram pontuados automaticamente e um par de amigos recebeu o sinal perceptível na pulseira. O teste
-revelou que a ingestão termina alguns minutos depois da pulseira; o \emph{compose} agora espera a
-ingestão gravar tudo antes de iniciar o pipeline.
+\textbf{Implantação (CC8).} Um único \texttt{docker compose up --build} sobe broker, banco, carga do
+histórico, ingestão, pulseira (reprodução das 12 semanas e depois encontros ao vivo), MLflow, Airflow,
+consumidor de inferência, API, dashboard e um visualizador do banco. No teste de ponta a ponta (Docker Desktop com 8 GB), os 25.200
+encontros reproduzidos chegaram ao banco, a DAG rodou em cerca de 6,5 minutos e registrou o modelo, e o
+consumidor calculou cerca de 25,5 mil encontros com latência média de 5,6 ms, enviando o sinal às duas
+pulseiras. O teste revelou que o servidor do MLflow, com vários processos, era encerrado por falta de
+memória no meio dos experimentos; ele passou a rodar com um único processo.
 
-\textbf{Dashboard (CC9).} Em Streamlit, mostra os encontros e as inferências em tempo real, os sinais
-emitidos, as métricas do modelo servido e os indicadores de produto: taxa de conversão (encontros entre
-pares amigos, 0,8\%), precisão dos sinais (aviso de afinidade e sinal do modelo, medidos pelo mesmo
-rótulo) e taxa de silenciamento, isto é, sinais seguidos de pausa da pulseira em até 24 horas.
+\textbf{Dashboard (CC9).} O painel entregue é provisório: mostra o estado da solução, calcula a
+compatibilidade de um par escolhido (percentil, nível, gêneros, tribos e perfis) e lista os encontros
+recentes com o sinal emitido. O painel definitivo é construído por outra equipe a partir de uma
+especificação que usa as rotas da API.
 
 \section{Limitações}
 
-O rótulo é uma amizade estática, sem data: não há split temporal e o modelo não prevê amizades criadas
-pelo encontro. Os encontros são simulados e independentes da amizade, então duração, local e
-intensidade do sinal não carregam informação real sobre o rótulo. São apenas 1.892 usuários, e a
-licença do HetRec 2011 é não comercial. A validação foi usada para escolher hiperparâmetros, calibração
-e limiar, o que a deixa otimista; o teste e a validação cruzada mostram essa diferença. Por fim, a
-execução do \texttt{docker compose} com a construção das imagens precisa ser repetida num ambiente com
-acesso ao Docker Hub.
+Os encontros são simulados ao acaso e independentes do gosto, então nada se pode concluir sobre quem se
+encontra; só as notas são reais. A verificação do gosto futuro mostra um sinal fraco: o perfil por gênero é
+grosseiro, e Drama e Comédia dominam quase todos os perfis, o que aproxima pessoas pouco parecidas. A
+silhueta em torno de 0,23 indica tribos com bordas difusas, e por isso a compatibilidade usa o perfil
+inteiro, e não só a tribo. O MovieLens 1M tem notas de 2000 a 2003 e usuários dos Estados Unidos, e a
+licença não permite redistribuí-lo.
 
 \section{Conclusão}
 
-Entregamos uma solução completa e reproduzível, da pulseira ao dashboard, em que o modelo é treinado,
-otimizado, validado e servido com as mesmas funções de \emph{features}. Modelos mais complexos não
-superaram a regressão logística, e todos superam de forma consistente a regra de afinidade de gosto:
-o sinal do modelo acerta mais que o dobro de vezes. O próximo passo é substituir os encontros simulados
-pelos dados dos testes do protótipo do Design com pessoas reais, refazer a comparação e definir com o
-Design o custo de um sinal errado, que determina o limiar.
+Entregamos uma solução completa e reproduzível, da pulseira ao dashboard, em que o agrupamento é escolhido
+por métricas internas e por estabilidade, servido com as mesmas funções do treino e complementado por uma verificação
+externa honesta. O K-means com três tribos foi o único modelo estável, e a compatibilidade separa os pares
+na direção certa, mas com efeito pequeno. Os próximos passos são perfis que diferenciem melhor as pessoas
+(por exemplo, ponderar os gêneros pela raridade), substituir os encontros simulados pelos testes do
+protótipo do Design com pessoas reais e definir com o Design os cortes do sinal.
 
 \bibliographystyle{sbc}
 \bibliography{referencias}
