@@ -1,8 +1,10 @@
 # reports/ — relatório do projeto
 
-- **[`relatorio_opinion.pdf`](relatorio_opinion.pdf)**: relatório final, no template da SBC
-  para artigos (`sbc-template.sty`, versão de dezembro de 2017), sem alteração de margens, fontes,
-  espaçamento ou número de colunas.
+- **[`relatorio_opinion_sbc.docx`](relatorio_opinion_sbc.docx)**: relatório atual (versão de agrupamento,
+  06/12/2026), no modelo SBC em Word (`sbc_template.docx`), com o mesmo texto e as mesmas figuras da fonte
+  LaTeX.
+- [`relatorio_opinion.pdf`](relatorio_opinion.pdf): **desatualizado** (02/12/2026, antes da versão de
+  agrupamento). Precisa ser recompilado a partir de `latex/` ou exportado do `.docx`.
 - `latex/`: fonte do relatório (`relatorio_opinion.tex`, `referencias.bib`, figuras), com o
   `sbc-template.sty` e o `sbc.bst` originais.
 

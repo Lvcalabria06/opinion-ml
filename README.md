@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Nome da solução** | **OpiniON** — pulseira que detecta encontros entre pessoas e diz quão compatíveis são os seus gostos de filmes, e em quê |
-| **Google Sites** | https://sites.google.com/cesar.school/opinion |
-| **Relatório (template SBC)** | [`reports/relatorio_opinion.pdf`](reports/relatorio_opinion.pdf) |
+| **Google Sites** | https://sites.google.com/cesar.school/opinion (texto em [`docs/google_sites.md`](docs/google_sites.md); a publicar) |
+| **Relatório (template SBC)** | [`reports/relatorio_opinion_sbc.docx`](reports/relatorio_opinion_sbc.docx) (Word) · fonte LaTeX em [`reports/latex/`](reports/latex/) |
 
 **Equipe de Desenvolvimento (Ciência da Computação)**
 
@@ -27,9 +27,9 @@
 **Pergunta do modelo:** *duas pessoas acabaram de se encontrar. Quão compatíveis são os seus gostos de
 filmes, e em quê?* É um problema de **agrupamento** ([D-019](docs/decisoes.md)): cada usuário vira um perfil
 de gosto (fração de cada um dos 18 gêneros entre os filmes que curtiu), o agrupamento forma **tribos** de
-gosto, e a compatibilidade do par (0–100%, em percentil) vem da sobreposição das tribos e dos **caminhos**
-pessoa → gênero → pessoa. A pulseira acende (**≥ 70%**) ou vibra (**≥ 90%**) e mostra os gêneros que conectam
-os dois. Usuários, filmes e notas são **reais** (MovieLens 1M); só os encontros são simulados, ao acaso.
+gosto, e a compatibilidade do par (0–100%, em percentil) sai do modelo: é o quanto as duas pessoas estão nas
+mesmas tribos ([D-020](docs/decisoes.md)). Os **caminhos** pessoa → gênero → pessoa só explicam "em quê" o par
+combina. A pulseira acende (**≥ 70%**) ou vibra (**≥ 90%**) e mostra os gêneros que conectam os dois. Usuários, filmes e notas são **reais** (MovieLens 1M); só os encontros são simulados, ao acaso.
 
 **Chegando agora?** Leia [`docs/contexto.md`](docs/contexto.md) e [`docs/status.md`](docs/status.md).
 Agentes de IA: [`AGENTS.md`](AGENTS.md).
@@ -60,17 +60,22 @@ API (FastAPI) ─► dashboard
 
 Detalhes e leitura em [`docs/status.md`](docs/status.md); tudo registrado no MLflow.
 
-| Modelo (melhor k, validação) | k | Silhueta | Davies-Bouldin | Estabilidade (ARI) |
-|---|---|---|---|---|
-| **K-means (produção)** | 3 | 0,234 | 1,36 | **0,97** |
-| Hierárquico (Ward) | 3 | 0,210 | 1,43 | 0,58 |
-| GMM | 2 | 0,233 | 2,00 | 0,75 |
+| Modelo (melhor k, validação) | k | Silhueta | Davies-Bouldin | Calinski-Harabasz | Estabilidade (ARI) |
+|---|---|---|---|---|---|
+| **K-means (produção)** | 3 | 0,234 | 1,36 | 271 | **0,97** |
+| Hierárquico (Ward) | 3 | 0,210 | 1,43 | 258 | 0,58 |
+| GMM (diagonal) | 2 | 0,233 | 2,00 | 159 | 0,75 |
+
+O modelo de produção é o de maior silhueta entre os estáveis (ARI médio ≥ 0,8); hoje só o K-means passa. O
+Optuna achou um hierárquico com silhueta 0,285, mas instável (ARI 0,53), e por isso reprovado.
 
 Tribos: **Drama & Guerra**, **Comédia & Romance**, **Ação & Ficção científica**. Silhueta no teste 0,235
 (treino 0,244), sem superajuste. A % de compatibilidade é a sobreposição das pertenças do par às tribos
-([D-020](docs/decisoes.md)). Na verificação complementar do gosto futuro, a relação é **fraca** (Spearman
-0,04 no teste): perfis por gênero dizem pouco sobre a nota exata que duas pessoas darão ao mesmo
-filme.
+(α = 1, τ = 0,02, fixos em `config/modelo.yaml`; [D-020](docs/decisoes.md)).
+
+A verificação complementar do gosto futuro (só utilidade para o produto; agrupamento não tem resposta certa)
+**não mostra relação consistente**: Spearman −0,014 na validação e 0,039 no teste. Perfis por gênero dizem
+pouco sobre a nota exata que duas pessoas darão ao mesmo filme.
 
 ## Como rodar
 
@@ -107,8 +112,15 @@ chegam ao banco em ~15 min e a DAG (ingestão → perfis → experimentos → tr
 às duas pulseiras. Com menos de 8 GB para o Docker, o servidor do MLflow pode ser encerrado por falta de
 memória (por isso ele roda com `--workers 1`).
 
-Acompanhar: `docker compose logs -f inferencia` (cada encontro, a compatibilidade e o nível).
-Rodar o pipeline de novo: `docker compose exec airflow airflow dags test opinion_pipeline`.
+Acompanhar:
+
+- `docker compose logs -f inferencia`: cada encontro, a compatibilidade e o nível.
+- `docker compose exec mosquitto mosquitto_sub -t "opinion/pulseira/#" -v`: as mensagens MQTT passando (encontros e
+  feedback às pulseiras).
+- `curl localhost:8000/saude`: deve mostrar `kmeans k=3 (α=1.0, τ=0.02)` depois do primeiro treino.
+
+Rodar o pipeline de novo: `docker compose exec airflow airflow dags trigger opinion_pipeline` (acompanhe em
+http://localhost:8080).
 
 ### Opção B — Python local
 
@@ -137,8 +149,8 @@ eles leem direto de `data/bootstrap/`.
 ## Como testar
 
 ```bash
-python -m pytest tests -q          # leitor, simulador, perfis (só o passado), agrupadores, compatibilidade,
-                                   # métricas, produção, API, consumidor MQTT e estrutura do repositório
+python -m pytest tests -q          # 66 testes: leitor, simulador, perfis (só o passado), agrupadores,
+                                   # compatibilidade, métricas, produção, API, consumidor MQTT e estrutura
 ```
 
 Exemplo na API:
@@ -148,8 +160,9 @@ curl -X POST localhost:8000/compatibilidade -H 'content-type: application/json' 
      -d '{"usuario_a": "usr-0012", "usuario_b": "usr-0345"}'
 ```
 
-Responde algo como `{"compatibilidade": 70, "nivel": "luz_suave", "generos_conexao": ["Drama", "Crime",
-"Action"], "tribo_a": {"id": 0, "nome": "Drama & Guerra", "pertenca": 0.95}, ...}`.
+Responde algo como `{"compatibilidade": 82, "nivel": "luz_suave", "generos_conexao": ["Drama", "Crime",
+"Action"], "tribo_a": {"id": 0, "nome": "Drama & Guerra", "pertenca": 0.81}, "tribo_b": {"id": 0, ...,
+"pertenca": 1.0}, ...}`: os dois estão na mesma tribo, por isso a % é alta.
 
 ## Estrutura do repositório
 
@@ -174,7 +187,7 @@ são ajustes permitidos pelo próprio item 6.
 ├── api/                   API (FastAPI)
 ├── app/                   dashboard provisório (Streamlit)
 ├── mlruns/                MLflow local (fora do Git, só o README é versionado)
-├── reports/               relatório em PDF no template SBC (fonte LaTeX em reports/latex/)
+├── reports/               relatório no template SBC: relatorio_opinion_sbc.docx (Word) e fonte LaTeX em latex/
 ├── config/                parâmetros em YAML: fontes, simulação, pipeline, modelo
 ├── docs/                  contexto, decisões, status, dicionário de dados, contrato MQTT, fontes
 ├── tests/                 testes automáticos (pytest)
