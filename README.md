@@ -4,7 +4,7 @@
 |---|---|
 | **Nome da solução** | **OpiniON** — pulseira que detecta encontros entre pessoas e diz quão compatíveis são os seus gostos de filmes, e em quê |
 | **Google Sites** | https://sites.google.com/cesar.school/opinion (texto em [`docs/google_sites.md`](docs/google_sites.md); a publicar) |
-| **Relatório (template SBC)** | [`reports/relatorio_opinion_sbc.docx`](reports/relatorio_opinion_sbc.docx) (Word) · fonte LaTeX em [`reports/latex/`](reports/latex/) |
+| **Relatório (template SBC)** | [`reports/relatorio_opinion.pdf`](reports/relatorio_opinion.pdf) (versão editável: [`relatorio_opinion_sbc.docx`](reports/relatorio_opinion_sbc.docx)) |
 
 **Equipe de Desenvolvimento (Ciência da Computação)**
 
@@ -187,7 +187,7 @@ são ajustes permitidos pelo próprio item 6.
 ├── api/                   API (FastAPI)
 ├── app/                   dashboard provisório (Streamlit)
 ├── mlruns/                MLflow local (fora do Git, só o README é versionado)
-├── reports/               relatório no template SBC: relatorio_opinion_sbc.docx (Word) e fonte LaTeX em latex/
+├── reports/               relatório no template SBC: relatorio_opinion.pdf (final), .docx editável e fonte LaTeX em latex/
 ├── config/                parâmetros em YAML: fontes, simulação, pipeline, modelo
 ├── docs/                  contexto, decisões, status, dicionário de dados, contrato MQTT, fontes
 ├── tests/                 testes automáticos (pytest)
