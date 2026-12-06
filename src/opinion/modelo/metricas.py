@@ -3,9 +3,9 @@ Métricas do agrupamento (CC3, CC5 e CC6).
 
   internas       WCSS, silhueta, Davies-Bouldin, Calinski-Harabasz e a menor tribo (fração).
   estabilidade   ARI entre o agrupamento de cada fold e o do conjunto inteiro (k-fold de usuários).
-  gosto_futuro   validação externa, não circular: com o perfil formado pelas notas do PASSADO de cada
-                 pessoa, a compatibilidade prevê o quanto o par concorda nas notas FUTURAS dos filmes
-                 que os dois avaliaram?
+  gosto_futuro   verificação complementar (não mede acerto do agrupamento): com o perfil formado pelas
+                 notas do PASSADO de cada pessoa, a compatibilidade acompanha o quanto o par concorda
+                 nas notas FUTURAS dos filmes que os dois avaliaram?
 """
 from __future__ import annotations
 

@@ -34,7 +34,8 @@
   Gaussian mixtures with WCSS, silhouette, Davies-Bouldin, Calinski-Harabasz and stability across folds
   (ARI), tuned them with Optuna and tracked everything in MLflow. Production uses K-means with three tribes
   (validation silhouette 0.234, mean ARI 0.97). A complementary check on future ratings shows that the
-  compatibility signal is real but weak (Spearman 0.044 on the test pairs). The whole solution, from a
+  pair compatibility has no consistent relation with how alike two people rate the same films later
+  (Spearman $-0.014$ on validation and 0.039 on test). The whole solution, from a
   virtual wristband over MQTT to the API and dashboard, is deployed with Docker Compose.
 \end{abstract}
 
@@ -47,7 +48,8 @@
   agrupamento hierárquico e misturas de gaussianas com WCSS, silhueta, Davies-Bouldin, Calinski-Harabasz e
   estabilidade entre folds (ARI), otimizamos com o Optuna e registramos tudo no MLflow. A produção usa o
   K-means com três tribos (silhueta de validação 0,234, ARI médio 0,97). Uma verificação complementar nas
-  notas futuras mostra que o sinal de compatibilidade é real, mas fraco (Spearman 0,044 nos pares de teste). A
+  notas futuras não mostra relação consistente entre a compatibilidade e o quanto o par concorda depois nas
+  notas dos mesmos filmes (Spearman $-0{,}014$ na validação e 0,039 no teste). A
   solução inteira, da pulseira virtual via MQTT à API e ao dashboard, é implantada com Docker Compose.
 \end{resumo}
 
@@ -133,10 +135,13 @@ reentregas e grava no PostgreSQL.
 
 Um modelo de agrupamento ajustado nos perfis do treino define $k$ tribos. Cada pessoa recebe uma
 \emph{pertença} a cada tribo: no K-means e no hierárquico, um \emph{softmax} de $-d^2/\tau$ sobre as
-distâncias aos centros; no GMM, a probabilidade a posteriori. A nota bruta do par combina a sobreposição das
-pertenças ($\sum_t \min(p_A^t, p_B^t)$) com o cosseno entre os perfis, com peso $\alpha$:
-$\alpha \cdot \mathrm{sobreposição} + (1-\alpha) \cdot \cos(A, B)$. Os ``caminhos'' pessoa $\to$ gênero
-$\to$ pessoa têm força $A_g \times B_g$, e os gêneros de maior força são os que conectam o par. A nota
+distâncias aos centros; no GMM, a probabilidade a posteriori. A compatibilidade sai do modelo: a nota bruta
+do par é a sobreposição das pertenças, $\sum_t \min(p_A^t, p_B^t)$, isto é, o quanto as duas pessoas ocupam
+as mesmas tribos. Usamos $\tau = 0{,}02$, fixado por decisão de projeto: com $\tau = 0{,}01$ a pertença é quase
+binária (91\% na tribo principal, em média) e não gradua os pares; com $\tau = 0{,}2$ ela fica quase uniforme
+(42\%, perto dos 33\% de um sorteio); com 0,02 cada pessoa tem uma tribo clara (83\%) e a borda entre tribos é
+gradual. Os ``caminhos'' pessoa $\to$ gênero $\to$ pessoa têm força $A_g \times B_g$ e só explicam a
+compatibilidade: os gêneros de maior força são os que conectam o par. A nota
 bruta vira percentil por uma régua de 101 quantis calculada em 100 mil pares sorteados do treino.
 
 \subsection{Métricas internas e escolha de $k$ (CC3)}
@@ -208,13 +213,13 @@ distinguem cada centro da média.
 são as métricas acima. Como checagem extra de utilidade para o produto, e não como medida de acerto, usamos
 uma verificação externa e não circular: para cada pessoa, o perfil é feito com os primeiros 70\% das suas notas, e a compatibilidade do
 par é comparada com a concordância nas notas futuras dos filmes que os dois avaliaram ($1 - |\Delta|/4$,
-pares com ao menos 5 filmes em comum). Os parâmetros $\tau$ e $\alpha$ foram escolhidos por essa verificação na
-validação: $\tau = 0{,}01$ e $\alpha = 0$, isto é, a sobreposição das tribos não acrescentou nada ao cosseno
-dos perfis. A correlação de Spearman é \textbf{fraca}: 0,070 na validação (1.270 pares) e 0,044 no teste
-(1.197 pares). No teste, a concordância média é 0,739 nos pares sem sinal (59\% dos pares), 0,751 com luz
-suave (26\%) e 0,747 com vibração (14\%). A concordância sobe pouco com o corte e para de subir perto do topo
-(Figura~\ref{fig:cortes}); os cortes 70/90 foram mantidos por decisão de produto (a fração de encontros
-sinalizados), não porque a curva os justifique. A leitura honesta é que perfis por gênero dizem pouco sobre
+pares com ao menos 5 filmes em comum). Ela não escolhe nenhum parâmetro. A correlação de Spearman é
+\textbf{fraca}: $-0{,}014$ na validação (1.270 pares) e 0,039 no teste (1.197 pares). No teste, a concordância
+média sobe um pouco com o sinal: 0,741 nos pares sem sinal (72\% dos pares), 0,749 com luz suave (20\%) e
+0,751 com vibração (8\%). Na validação, porém, a curva por corte é quase plana e cai no corte 90 (0,741,
+contra 0,755 em todos os pares; Figura~\ref{fig:cortes}): as duas amostras discordam no sentido, e a diferença
+não se distingue de zero. Os cortes 70/90 foram mantidos por decisão de produto (a fração de encontros
+sinalizados), não porque a curva os justifique. Em resumo, perfis por gênero dizem pouco sobre
 a nota exata que duas pessoas darão ao mesmo filme.
 
 \begin{figure}[!htbp]
@@ -253,16 +258,16 @@ especificação que usa as rotas da API.
 Os encontros são simulados ao acaso e independentes do gosto, então nada se pode concluir sobre quem se
 encontra; só as notas são reais. A verificação do gosto futuro mostra um sinal fraco: o perfil por gênero é
 grosseiro, e Drama e Comédia dominam quase todos os perfis, o que aproxima pessoas pouco parecidas. A
-silhueta em torno de 0,23 indica tribos com bordas difusas, e por isso a compatibilidade usa o perfil
-inteiro, e não só a tribo. O MovieLens 1M tem notas de 2000 a 2003 e usuários dos Estados Unidos, e a
+silhueta em torno de 0,23 indica tribos com bordas difusas; por isso a pertença é gradual ($	au = 0{,}02$),
+e quem está na borda entre duas tribos tem compatibilidade intermediária com as duas. O MovieLens 1M tem notas de 2000 a 2003 e usuários dos Estados Unidos, e a
 licença não permite redistribuí-lo.
 
 \section{Conclusão}
 
 Entregamos uma solução completa e reproduzível, da pulseira ao dashboard, em que o agrupamento é escolhido
 por métricas internas e por estabilidade, servido com as mesmas funções do treino e complementado por uma verificação
-externa honesta. O K-means com três tribos foi o único modelo estável, e a compatibilidade separa os pares
-na direção certa, mas com efeito pequeno. Os próximos passos são perfis que diferenciem melhor as pessoas
+externa do gosto futuro. O K-means com três tribos foi o único modelo estável, e a compatibilidade sai dele (a
+sobreposição das tribos do par); a verificação do gosto futuro não mostrou relação consistente. Os próximos passos são perfis que diferenciem melhor as pessoas
 (por exemplo, ponderar os gêneros pela raridade), substituir os encontros simulados pelos testes do
 protótipo do Design com pessoas reais e definir com o Design os cortes do sinal.
 

@@ -6,7 +6,7 @@
 #   python -m opinion.modelo.experimentos baseline    # K-means, k = 2…15 (cotovelo, silhueta)
 #   python -m opinion.modelo.experimentos comparar    # K-means x hierárquico x GMM + estabilidade
 #   python -m opinion.modelo.experimentos otimizar    # Optuna (TPE) por modelo
-#   python -m opinion.modelo.producao                 # escolhe α, régua e cortes; registra @producao
+#   python -m opinion.modelo.producao                 # régua, cortes e teste; registra @producao
 # =====================================================================
 
 mlflow:
@@ -28,11 +28,11 @@ estabilidade: {folds: 5, ari_minimo: 0.8}   # ARI entre agrupamentos de 5 folds;
 optuna:
   n_trials: 40
   semente: 7
-  # τ e α não mudam a silhueta (só a pertença e a nota do par): são escolhidos na produção
-  # pela prova do gosto futuro (taus e alfas abaixo).
+  # τ e α não mudam a silhueta (só a pertença e a nota do par): são fixados abaixo.
 
-taus: [0.01, 0.05, 0.2]
-alfas: [0, 0.25, 0.5, 0.75, 1]   # nota bruta = α·sobreposição das tribos + (1−α)·caminhos (cosseno)
+compatibilidade:                 # decisão de projeto (D-020): a % sai do modelo de agrupamento
+  tau: 0.02                      # pertença = softmax(−d²/τ): tribo clara para cada pessoa, borda gradual
+  alfa: 1.0                      # nota bruta = α·sobreposição das tribos + (1−α)·cosseno; 1 = só as tribos
 
 regua: {n_pares: 100000}         # pares sorteados do treino para converter a nota em percentil
 
@@ -40,7 +40,7 @@ cortes:                          # percentil a partir do qual a pulseira sinaliz
   periferico_leve: 70            # luz suave
   periferico_perceptivel: 90     # vibra
 
-gosto_futuro:                    # validação externa: o perfil do passado prevê a concordância futura?
+gosto_futuro:                    # verificação complementar: a % acompanha a concordância futura?
   fracao_passado: 0.7            # primeiros 70% das notas de cada usuário formam o perfil
   n_pares: 20000                 # pares sorteados entre os usuários do split avaliado
   min_comuns: 5                  # filmes avaliados pelos dois depois do corte

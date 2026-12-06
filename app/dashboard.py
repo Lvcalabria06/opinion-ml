@@ -62,9 +62,16 @@ if botao.button("Aproximar", use_container_width=True):
         m.metric("Pulseiras", ESTADO[r["nivel"]])
         d.metric("Cortes", f"luz ≥ {r['cortes']['luz_suave']}% · vibra ≥ {r['cortes']['vibra']}%")
         generos = " e ".join(r["generos_conexao"][:2]) or "nenhum gênero"
-        st.success(f"Vocês são mais compatíveis que {r['compatibilidade']}% dos pares. Conectam-se por {generos}.")
-        st.write(f"Tribo de A: **{r['tribo_a']['nome']}** ({r['tribo_a']['pertenca']:.0%}) · "
-                 f"Tribo de B: **{r['tribo_b']['nome']}** ({r['tribo_b']['pertenca']:.0%})")
+        ta, tb = r["tribo_a"], r["tribo_b"]
+        tribos_txt = (f"estão os dois na tribo **{ta['nome']}**" if ta["id"] == tb["id"] else
+                      f"estão em tribos diferentes (**{ta['nome']}** e **{tb['nome']}**)")
+        st.success(f"Vocês são mais compatíveis que {r['compatibilidade']}% dos pares. Vocês {tribos_txt}; "
+                   f"os gêneros que mais pesam nos dois são {generos}.")
+        st.write(f"Tribo de A: **{ta['nome']}** ({ta['pertenca']:.0%}) · "
+                 f"Tribo de B: **{tb['nome']}** ({tb['pertenca']:.0%})")
+        st.caption("Como sai a %: o modelo de agrupamento diz quanto cada pessoa pertence a cada uma das tribos; "
+                   "a compatibilidade é o quanto essas pertenças se sobrepõem, comparada com pares sorteados. "
+                   "Os gêneros só explicam em quê o par se parece.")
         perfis = pd.DataFrame({"A": r["perfil_a"], "B": r["perfil_b"]})
         st.bar_chart(perfis)
         st.caption("Perfil de gosto: fração de cada gênero entre os filmes que a pessoa curtiu.")
@@ -228,10 +235,23 @@ with aba_val:
     st.dataframe(niv, use_container_width=True)
     st.markdown("**Concordância futura dos pares sinalizados em cada corte (validação)**")
     st.line_chart(pd.DataFrame(pr["curva_cortes"]).set_index("corte")["concordancia"])
-    st.info("Leitura: os pares que a pulseira sinaliza dão, depois, notas um pouco mais parecidas aos mesmos "
-            "filmes, mas a diferença é pequena (cerca de 0,04 ponto numa escala de 1 a 5). O modelo agrupa bem "
-            "pessoas com o mesmo estilo de gosto (gêneros), e isso diz pouco sobre a nota exata que cada uma dará a "
-            "um filme específico: duas fãs de ficção científica podem dar 5 e 3 ao mesmo filme. Os cortes 70/90 "
-            "são decisão de produto.")
+    pn = te["por_nivel"]
+    curva = {c["corte"]: c["concordancia"] for c in pr["curva_cortes"]}
+    if (pn.get("nenhum", {}).get("concordancia") is not None
+            and pn.get("periferico_perceptivel", {}).get("concordancia") is not None
+            and 0 in curva and 90 in curva):
+        def pontos(d):  # diferença de concordância convertida em pontos da escala de 1 a 5
+            return f"{'+' if d >= 0 else '−'}{abs(d) * 4:.2f}".replace(".", ",")
+        d_te = pn["periferico_perceptivel"]["concordancia"] - pn["nenhum"]["concordancia"]
+        d_va = curva[90] - curva[0]
+        mesmo_sentido = (d_te >= 0) == (d_va >= 0)
+        st.info(f"Leitura: os pares que a pulseira faz vibrar dão, depois, notas {pontos(d_te)} ponto parecidas "
+                f"no teste (contra os pares sem sinal) e {pontos(d_va)} ponto na validação (contra todos os pares), "
+                "na escala de 1 a 5. "
+                + ("As duas diferenças vão no mesmo sentido, mas são pequenas. " if mesmo_sentido else
+                   "As duas diferenças têm sinais opostos e são muito pequenas: não há relação consistente. ")
+                + "Estar na mesma tribo de gosto (gêneros) diz pouco sobre a nota exata que cada pessoa dará a um "
+                "filme específico; duas fãs de ficção científica podem dar 5 e 3 ao mesmo filme. Isso não avalia "
+                "o agrupamento, só a utilidade para o produto. Os cortes 70/90 são decisão de produto.")
     st.caption(f"Modelo servido: {pr['tipo']} k={pr['k']}, τ={pr['tau']}, α={pr['alfa']}. "
                "Todos os experimentos estão no MLflow: http://localhost:5000")

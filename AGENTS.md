@@ -21,8 +21,8 @@ métricas melhorem.
 
 - **Só o passado:** o perfil de gosto de um encontro usa apenas notas anteriores ao `inicio` dele
   (`perfil_generos(..., ate=inicio)`). Coberto por `tests/test_perfis.py::test_so_o_passado`.
-- **Split por usuário:** treino 70%, validação 15%, teste 15% (`config/pipeline.yaml`). k, τ, α, modelo e
-  cortes são escolhidos na validação; o teste é medido uma vez, no fim, só para relatar.
+- **Split por usuário:** treino 70%, validação 15%, teste 15% (`config/pipeline.yaml`). k e modelo são
+  escolhidos na validação; τ e α são fixos por decisão de projeto ([D-020](docs/decisoes.md)); o teste é medido uma vez, no fim, só para relatar.
 - **Só agrupamento:** os modelos são K-means (baseline), hierárquico e GMM, avaliados com WCSS, silhueta,
   Davies-Bouldin, Calinski-Harabasz e estabilidade (ARI). Nada de modelo supervisionado (orientação do
   professor, [D-019](docs/decisoes.md)).

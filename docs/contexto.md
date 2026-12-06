@@ -20,8 +20,9 @@ campus e convenção de games.
    curtiu (nota ≥ 4), só com notas anteriores ao encontro.
 2. Um agrupamento (K-means, comparado com hierárquico e GMM) separa os perfis em **tribos** de gosto; cada
    pessoa tem uma **pertença** a cada tribo.
-3. A **compatibilidade do par** combina a sobreposição das tribos com os **caminhos** pessoa → gênero →
-   pessoa (cosseno entre os perfis; os gêneros com maior produto são "os gêneros que conectam").
+3. A **compatibilidade do par** sai do modelo: é o quanto as pertenças das duas pessoas às tribos se
+   sobrepõem ([D-020](decisoes.md)). Os **caminhos** pessoa → gênero → pessoa (perfil_A × perfil_B em cada
+   gênero) só explicam "em quê": os gêneros de maior força são "os gêneros que conectam".
 4. A nota vira **percentil** entre pares sorteados do treino ("mais compatíveis que X% dos pares").
 5. A pulseira sinaliza: **≥ 70% luz suave**, **≥ 90% vibra** (tópico `feedback`, para as duas pulseiras).
 

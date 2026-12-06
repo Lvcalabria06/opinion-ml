@@ -5,6 +5,23 @@ fica em cima. Decisões ainda abertas ficam em [`status.md`](status.md).
 
 ---
 
+## D-020 · 06/12/2026 · A compatibilidade passa a sair do modelo de agrupamento
+
+- **Contexto:** τ e α eram escolhidos pela verificação do gosto futuro, que deu α = 0 e τ = 0,01: a % de
+  compatibilidade e o sinal da pulseira comparavam os perfis direto (cosseno) e **não usavam o modelo de
+  agrupamento**; as tribos só apareciam na tela. Como o gosto futuro passou a ser só uma verificação
+  complementar (agrupamento não tem resposta certa), ele não deve decidir a fórmula.
+- **Decisão:** α = 1 e τ = 0,02, fixos em `config/modelo.yaml → compatibilidade` por decisão de projeto. A %
+  é a sobreposição das pertenças das duas pessoas às tribos (Σ min(pertença_A, pertença_B)), em percentil.
+  Os gêneros que conectam o par continuam vindo dos perfis, só para explicar "em quê".
+- **Por que τ = 0,02:** com τ = 0,01 a pertença é quase "sim ou não" (91% na tribo principal) e não gradua os
+  pares; com 0,05 as tribos se diluem (65%); com 0,2 a pertença fica quase uniforme (42%, perto dos 33% de
+  um sorteio). Com 0,02, cada pessoa tem uma tribo clara (83%) e a borda entre tribos é gradual.
+- **Consequência:** as métricas de agrupamento não mudam (mesmas tribos, silhueta 0,234 na validação e 0,235
+  no teste). A verificação complementar fica em −0,014 na validação e 0,039 no teste (antes 0,070 e 0,044);
+  no teste, a concordância futura sobe um pouco com o sinal (0,741 sem sinal, 0,749 com luz suave e 0,751
+  com vibração), mas na validação cai no corte 90: não há relação consistente.
+
 ## D-019 · 06/12/2026 · Agrupamento sobre o MovieLens 1M no lugar do modelo supervisionado
 
 - **Contexto:** o professor orientou que o problema do OpiniOn é de **agrupamento**: grupos de gosto,
