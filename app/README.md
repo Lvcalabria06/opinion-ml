@@ -4,8 +4,8 @@
 `http://localhost:8000`); nada é calculado aqui.
 
 1. **Estado da solução** (`/saude`): API, banco e modelo servido.
-2. **Aproximar duas pessoas** (`POST /compatibilidade`): percentil, sinal da pulseira, gêneros que conectam,
-   tribo de cada um e os dois perfis de gosto.
+2. **Aproximar duas pessoas** (`POST /compatibilidade`): percentil (vem da sobreposição das tribos das
+   duas pessoas), sinal da pulseira, gêneros que conectam, tribo de cada um e os dois perfis de gosto.
 3. **Últimos encontros da pulseira** (`/encontros/recentes`).
 4. **Mapa das tribos** (`/mapa`, `/tribos`): cada pessoa como um ponto, colorida pela tribo, com os centros
    das tribos; os 18 gêneros resumidos em 2 eixos (PCA).

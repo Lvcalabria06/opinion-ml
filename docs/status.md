@@ -40,14 +40,16 @@ A partir de k = 5 aparece uma tribo com ~2% dos usuários (abaixo do mínimo de 
 **Optuna:** o melhor hierárquico (ligação completa, k = 2) chega a silhueta 0,285, mas é instável (ARI
 0,53). Com a regra "estável primeiro" (ARI ≥ 0,8), a produção é o **K-means com k = 3**.
 
-**Produção:** τ = 0,01 e α = 0 (só o cosseno; a sobreposição das tribos não melhorou a verificação do gosto
-futuro). Tribos: Drama & Guerra (39%), Comédia & Romance (23%), Ação & Ficção científica (38%).
+**Produção:** a compatibilidade sai do modelo de agrupamento ([D-020](decisoes.md)): é a sobreposição das
+pertenças das duas pessoas às tribos (α = 1, τ = 0,02), em percentil. Tribos: Drama & Guerra (39%), Comédia & Romance (23%), Ação & Ficção científica (38%).
 Teste: silhueta 0,235 (treino 0,244, sem sinal de superajuste).
 
 **Verificação complementar do gosto futuro** (agrupamento não tem resposta certa; a avaliação do modelo são
 as métricas acima, e esta verificação só olha a utilidade para o produto): a correlação de Spearman entre a compatibilidade e a concordância
-futura é **fraca**: 0,070 na validação (1.270 pares) e 0,044 no teste (1.197 pares). No teste, a
-concordância média é 0,739 sem sinal, 0,751 com luz suave e 0,747 com vibração. Os cortes 70/90 foram
+futura é **fraca**: −0,014 na validação (1.270 pares) e 0,039 no teste (1.197 pares). No teste, a
+concordância média sobe um pouco com o sinal: 0,741 sem sinal (72% dos pares), 0,749 com luz suave (20%) e 0,751
+com vibração (8%); na validação, cai no corte 90 (0,741 contra 0,755 em todos os pares). As
+duas amostras discordam no sentido: não há relação consistente. Os cortes 70/90 foram
 mantidos por decisão de produto (fração de encontros sinalizados), não porque a curva os justifica.
 Leitura: perfis por gênero dizem pouco sobre a nota exata que duas pessoas darão ao mesmo filme.
 
@@ -64,6 +66,5 @@ passou a rodar com `--workers 1`. Detalhes na seção "Como rodar" do [README](.
 
 - Compilar o PDF do relatório (`reports/latex/`) e conferir as figuras.
 - Dashboard definitivo (outra equipe).
-- Confirmação por escrito do professor de que a comparação pode ser só entre modelos de agrupamento.
 - Possível melhoria a discutir: perfis que diferenciem melhor as pessoas (ex.: ponderar gêneros pela
   raridade) para fortalecer a verificação do gosto futuro.

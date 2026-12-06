@@ -46,8 +46,8 @@ Por trás do sinal, um modelo de aprendizado de máquina responde uma pergunta:
    ficção científica etc. Só entram as notas dadas antes do encontro.
 3. **Tribos de gosto.** Um modelo de agrupamento (K-means) separa as pessoas em tribos: Drama & Guerra,
    Comédia & Romance e Ação & Ficção científica.
-4. **Compatibilidade.** O servidor compara os dois perfis e diz "vocês são mais compatíveis que X% dos
-   pares" e por quais gêneros se conectam. A partir de 70% a pulseira acende; a partir de 90%, vibra.
+4. **Compatibilidade.** O modelo vê o quanto as duas pessoas estão nas mesmas tribos e diz "vocês são
+   mais compatíveis que X% dos pares"; os gêneros em comum explicam em quê se conectam. A partir de 70% a pulseira acende; a partir de 90%, vibra.
    Quem está com a pulseira em pausa não recebe nada.
 5. **Aprendizado contínuo.** Todo dia o pipeline no Airflow recalcula os perfis, refaz os experimentos e
    registra o modelo em uso no MLflow.

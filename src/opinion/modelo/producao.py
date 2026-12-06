@@ -1,10 +1,13 @@
 """
-Modelo de produção (CC3 a CC6): o agrupamento escolhido na otimização + régua + α + cortes.
+Modelo de produção (CC3 a CC6): o agrupamento escolhido na otimização + régua + cortes.
 
-  1. ajusta o agrupador escolhido (experimentos otimizar) nos usuários de TREINO;
-  2. escolhe τ e α pela prova do gosto futuro na VALIDAÇÃO (maior Spearman compatibilidade × concordância);
+A compatibilidade sai do modelo (D-020): é a sobreposição das pertenças das duas pessoas às tribos
+(α = 1, τ = 0,02 em config/modelo.yaml → compatibilidade); os gêneros só explicam "em quê".
+
+  1. ajusta o agrupador escolhido (experimentos otimizar) nos usuários de TREINO, com o τ da config;
+  2. calcula a verificação complementar do gosto futuro na VALIDAÇÃO (só relatada, não escolhe nada);
   3. ajusta a régua (percentis) com pares sorteados do treino;
-  4. confirma os cortes 70/90 na validação (a concordância tem de subir a cada corte);
+  4. confere os cortes 70/90 na validação (curva da concordância futura por corte);
   5. mede o TESTE uma vez e registra opinion-agrupamento@producao no MLflow.
 
     python -m opinion.modelo.producao                  # treina e registra
@@ -108,24 +111,17 @@ def treinar_producao(registrar: bool = True, perfis: pd.DataFrame | None = None,
 
     X = perfis.drop(columns="split")[GENEROS]
     X_tr = X[perfis.split == "treino"].to_numpy()
-    ag = Agrupador(tipo, k, tau=cfg["tau_padrao"], semente=sem, **params).fit(X_tr)
+    comp = cfg["compatibilidade"]
+    alfa = float(comp["alfa"])
+    ag = Agrupador(tipo, k, tau=float(comp["tau"]), semente=sem, **params).fit(X_tr)
 
-    # 2. τ e α pela prova do gosto futuro, na validação
+    # 2. verificação complementar (gosto futuro): só relatada; τ e α são decisão de projeto (D-020)
     def futuro(split):
         usuarios = perfis.index[perfis.split == split].tolist()
         pp, pares = pares_futuros(avaliacoes, obras, usuarios, gf["fracao_passado"], gf["n_pares"], gf["min_comuns"], sem)
         return pp.loc[pares.usuario_a].to_numpy(), pp.loc[pares.usuario_b].to_numpy(), pares.concordancia.to_numpy()
 
     Pa, Pb, conc_va = futuro("validacao")
-    busca = []
-    for tau in (cfg["taus"] if tipo != "gmm" else [cfg["tau_padrao"]]):
-        ag.tau = tau
-        s, c = componentes(Pa, Pb, ag)
-        for alfa in cfg["alfas"]:
-            rho = spearmanr(alfa * s + (1 - alfa) * c, conc_va).statistic if len(conc_va) > 2 else np.nan
-            busca.append({"tau": tau, "alfa": alfa, "spearman": float(np.nan_to_num(rho, nan=-1.0))})
-    melhor = max(busca, key=lambda b: b["spearman"])
-    ag.tau, alfa = melhor["tau"], melhor["alfa"]
 
     # 3. régua com pares sorteados do treino
     rng = np.random.default_rng(sem)
@@ -141,6 +137,7 @@ def treinar_producao(registrar: bool = True, perfis: pd.DataFrame | None = None,
     # 4. cortes: concordância média dos pares sinalizados a partir de cada corte
     cortes = dict(cfg["cortes"])
     pct_va = percentis(Pa, Pb)
+    rho_va = spearmanr(pct_va, conc_va).statistic if len(conc_va) > 2 else np.nan
     curva = [{"corte": int(c), "pct_sinalizados": round(float((pct_va >= c).mean() * 100), 2),
               "concordancia": round(float(conc_va[pct_va >= c].mean()), 4) if (pct_va >= c).any() else None}
              for c in range(0, 100, 10)]
@@ -165,7 +162,7 @@ def treinar_producao(registrar: bool = True, perfis: pd.DataFrame | None = None,
                "generos_principais": [g for g, _ in sorted(zip(GENEROS, ag.centros_[t]), key=lambda x: -x[1])[:3]],
                "centro": {g: round(float(v), 4) for g, v in zip(GENEROS, ag.centros_[t])}} for t in range(ag.k)]
     resumo = {"tipo": tipo, "k": k, "params": params, "tau": ag.tau, "alfa": alfa, "cortes": cortes,
-              "busca_tau_alfa": busca, "spearman_validacao": melhor["spearman"], "pares_validacao": int(len(conc_va)),
+              "spearman_validacao": float(np.nan_to_num(rho_va, nan=0.0)), "pares_validacao": int(len(conc_va)),
               "curva_cortes": curva, "decisao_cortes": decisao, "treino": internas(X_tr, ag, cfg["silhueta_amostra"], sem),
               "teste": teste, "tribos": tribos}
 

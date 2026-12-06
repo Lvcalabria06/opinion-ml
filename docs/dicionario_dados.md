@@ -50,7 +50,7 @@ Todos os arquivos abaixo são gerados e ficam fora do Git.
 |---|---|
 | `perfis.parquet` | índice `usuario_id`; 18 colunas (uma por gênero, em inglês, na ordem do MovieLens) com a fração do gênero entre os filmes curtidos (soma 1); coluna `split` (`treino`, `validacao`, `teste`). Só notas anteriores ao primeiro encontro |
 | `metadados.json` | usuários com e sem perfil, tamanho de cada split, data limite das notas |
-| `resultados_modelo.json` | seções `baseline` (métricas por k), `comparacao` (3 modelos + estabilidade), `otimizacao` (Optuna) e `producao` (τ, α, régua, curva dos cortes, teste, tribos). É o que `GET /modelo` devolve |
+| `resultados_modelo.json` | seções `baseline` (métricas por k), `comparacao` (3 modelos + estabilidade), `otimizacao` (Optuna) e `producao` (τ e α fixos da config, régua, curva dos cortes, teste, tribos). É o que `GET /modelo` devolve |
 | `modelo_producao.pkl` | cópia local do modelo de produção (agrupador + régua + α + cortes), usada se o MLflow não responder |
 
 ### Perfil de gosto (`src/opinion/pipeline/perfis.py`)

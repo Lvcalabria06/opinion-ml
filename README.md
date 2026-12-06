@@ -67,8 +67,9 @@ Detalhes e leitura em [`docs/status.md`](docs/status.md); tudo registrado no MLf
 | GMM | 2 | 0,233 | 2,00 | 0,75 |
 
 Tribos: **Drama & Guerra**, **Comédia & Romance**, **Ação & Ficção científica**. Silhueta no teste 0,235
-(treino 0,244), sem superajuste. Na verificação complementar do gosto futuro, a relação é **fraca**
-(Spearman 0,04 no teste): perfis por gênero dizem pouco sobre a nota exata que duas pessoas darão ao mesmo
+(treino 0,244), sem superajuste. A % de compatibilidade é a sobreposição das pertenças do par às tribos
+([D-020](docs/decisoes.md)). Na verificação complementar do gosto futuro, a relação é **fraca** (Spearman
+0,04 no teste): perfis por gênero dizem pouco sobre a nota exata que duas pessoas darão ao mesmo
 filme.
 
 ## Como rodar
@@ -120,7 +121,7 @@ python -m opinion.gerar_bootstrap                      # encontros simulados →
 python -m opinion.carregar_historico_app               # usuários, filmes e notas → data/opinion.db (~15 s)
 python -m opinion.pipeline.executar --fonte arquivos   # perfis → data/processed/perfis.parquet (~8 s)
 python -m opinion.modelo.experimentos tudo             # baseline, comparação, Optuna → MLflow (~3 min)
-python -m opinion.modelo.producao                      # τ, α, régua, cortes, teste; registra @producao
+python -m opinion.modelo.producao                      # régua, cortes, teste; registra @producao
 
 uvicorn api.main:app --port 8000                       # API
 streamlit run app/dashboard.py                         # dashboard (outro terminal)
