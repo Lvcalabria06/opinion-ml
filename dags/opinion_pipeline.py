@@ -17,10 +17,12 @@ Roda todo dia. Para disparar na mão: botão "Trigger" na interface, ou  airflow
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 # permite importar o pacote `opinion` (em src/) quando ele não está instalado nem no PYTHONPATH
 RAIZ_PROJETO = Path(os.getenv("OPINION_HOME") or Path(__file__).resolve().parents[1])
@@ -33,6 +35,22 @@ except ImportError:                     # Airflow 2.x
     from airflow.decorators import dag, task
 
 FONTE = os.getenv("OPINION_FONTE", "banco")   # "banco" (padrão) ou "arquivos" (direto do bootstrap)
+
+
+def _registrar_estado_treino(contexto):
+    from opinion.pipeline import PASTA_PROCESSADOS
+
+    tarefa = contexto["ti"]
+    destino = PASTA_PROCESSADOS / "estado_treino_airflow.json"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    estado = str(tarefa.state)
+    if estado == "success" and os.getenv("OPINION_TREINAR_NA_DAG", "1") == "0":
+        estado = "treino desativado"
+    dados = {"estado": estado, "data": (tarefa.end_date or datetime.now()).isoformat()}
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=destino.parent, delete=False) as arquivo:
+        json.dump(dados, arquivo)
+    Path(arquivo.name).chmod(0o644)
+    Path(arquivo.name).replace(destino)
 
 
 @dag(
@@ -69,7 +87,7 @@ def opinion_pipeline():
                 "otimizacao": {t: {"params": v["params"], "silhueta_validacao": round(v["silhueta_validacao"], 4)}
                                for t, v in o.items()}}
 
-    @task
+    @task(on_success_callback=_registrar_estado_treino, on_failure_callback=_registrar_estado_treino)
     def treino_producao(_: dict) -> dict:
         if os.getenv("OPINION_TREINAR_NA_DAG", "1") == "0":
             print("Treino desligado (OPINION_TREINAR_NA_DAG=0)")

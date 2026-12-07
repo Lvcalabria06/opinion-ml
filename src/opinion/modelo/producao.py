@@ -19,11 +19,13 @@ import argparse
 import json
 import pickle
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
+from sklearn.metrics import silhouette_samples
 
 from opinion.fontes.movielens import GENEROS, GENEROS_PT
 from opinion.modelo import PASTA_PROCESSADOS, atualizar_resultados, config, configurar_mlflow, ler_resultados
@@ -157,6 +159,14 @@ def treinar_producao(registrar: bool = True, perfis: pd.DataFrame | None = None,
 
     tamanhos = np.bincount(ag.tribos(X_tr), minlength=ag.k)
     modelo = ModeloCompatibilidade(ag, regua, alfa, cortes, info={"tipo": tipo, "k": k, "tau": ag.tau, "alfa": alfa})
+    modelo.info["treinado_em"] = datetime.now().isoformat(timespec="seconds")
+    X_va = X[perfis.split == "validacao"].to_numpy()
+    rotulos_va = ag.tribos(X_va)
+    silhueta_usuarios = []
+    if 1 < len(np.unique(rotulos_va)) < len(X_va):
+        valores = silhouette_samples(X_va, rotulos_va)
+        silhueta_usuarios = [{"tribo": int(t), "silhueta": sorted(np.round(valores[rotulos_va == t], 4).tolist())}
+                             for t in np.unique(rotulos_va)]
     nomes = modelo.nomes_tribos()
     tribos = [{"tribo": t, "nome": nomes[t], "usuarios_treino": int(tamanhos[t]),
                "generos_principais": [g for g, _ in sorted(zip(GENEROS, ag.centros_[t]), key=lambda x: -x[1])[:3]],
@@ -164,7 +174,9 @@ def treinar_producao(registrar: bool = True, perfis: pd.DataFrame | None = None,
     resumo = {"tipo": tipo, "k": k, "params": params, "tau": ag.tau, "alfa": alfa, "cortes": cortes,
               "spearman_validacao": float(np.nan_to_num(rho_va, nan=0.0)), "pares_validacao": int(len(conc_va)),
               "curva_cortes": curva, "decisao_cortes": decisao, "treino": internas(X_tr, ag, cfg["silhueta_amostra"], sem),
-              "teste": teste, "tribos": tribos}
+              "teste": teste, "tribos": tribos, "treinado_em": modelo.info["treinado_em"],
+              "silhueta_por_tribo": silhueta_usuarios,
+              "validacao": internas(X_va, ag, cfg["silhueta_amostra"], sem)}
 
     saida.mkdir(parents=True, exist_ok=True)
     (saida / ARQUIVO).write_bytes(pickle.dumps(modelo))

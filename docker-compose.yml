@@ -23,7 +23,7 @@
 #   inferencia       calcula a compatibilidade de cada encontro novo e devolve o nível às duas pulseiras
 #   pulseira-ao-vivo continua gerando encontros novos em tempo real
 #   api              API de compatibilidade (FastAPI) ........ http://localhost:8000/docs
-#   dashboard        painel provisório (Streamlit) ........... http://localhost:8501
+#   dashboard        painel CC9 (Streamlit) ........... http://localhost:8501
 #   adminer          ver o banco no navegador ............... http://localhost:8081
 #                    (Sistema: PostgreSQL · Servidor: postgres · usuário/senha/base do .env)
 #
@@ -185,6 +185,7 @@ services:
     environment:
       <<: *app-env
       OPINION_API_URL: http://api:8000
+      OPINION_DASHBOARD_ATUALIZACAO_S: ${OPINION_DASHBOARD_ATUALIZACAO_S:-5}
     ports: ["8501:8501"]
     depends_on:
       api: {condition: service_started}

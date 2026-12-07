@@ -59,3 +59,8 @@ Todos os arquivos abaixo são gerados e ficam fora do Git.
 2. Filmes curtidos: nota ≥ 4 (quem não tem nenhuma usa nota ≥ 3; quem não tem nem isso fica sem perfil).
 3. Cada filme reparte peso 1 entre os seus gêneros.
 4. Soma por gênero e divide pelo total: proporções que somam 1.
+
+## Campos para o dashboard
+
+- `data/processed/estado_treino_airflow.json`: estado final e data da tarefa de treino de produção do Airflow.
+- `resultados_modelo.json`: a comparação inclui `tempo_treino_s` (ajuste do modelo em segundos). A produção inclui `treinado_em`, métricas de `validacao` e `silhueta_por_tribo` (valores individuais ordenados, sem IDs, da validação).

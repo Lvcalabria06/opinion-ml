@@ -4,7 +4,7 @@
 > (feita, em revisão, bloqueada) ou quando uma decisão for tomada. Decisões com justificativa
 > vão também para [`decisoes.md`](decisoes.md).
 
-Última atualização: **06/12/2026**. Versão atual: **agrupamento sobre o MovieLens 1M** ([D-019](decisoes.md)).
+Última atualização: **07/12/2026**. Versão atual: **agrupamento sobre o MovieLens 1M** ([D-019](decisoes.md)).
 As versões supervisionadas (Amazon e Last.fm) saíram do código e ficam no histórico do Git.
 
 ## Entregas e estado atual
@@ -19,7 +19,7 @@ As versões supervisionadas (Amazon e Last.fm) saíram do código e ficam no his
 | CC6, estabilidade (ARI em 5 folds), treino × validação, gosto futuro | Implementado | `src/opinion/modelo/metricas.py` |
 | CC7, consumidor MQTT, feedback às duas pulseiras, API, retreino na DAG | Implementado e testado com dados reais (API) | `src/opinion/inferencia*.py`, `api/` |
 | CC8, Docker Compose | Testado de ponta a ponta (ver "Docker" abaixo) | `docker-compose.yml` |
-| CC9, dashboard | Provisório (uma página); o definitivo é de outra equipe, pela [especificação](https://claude.ai/artifact/3oeCT3nMEe9u5hRUWwYCjA) | `app/` |
+| CC9, dashboard | Cinco telas implementadas e percorridas no Safari com a API e a simulação MQTT locais | `app/` |
 | Relatório SBC | Reescrito com os números abaixo; falta compilar o PDF | `reports/` |
 
 ## Resultados (06/12/2026)
@@ -53,6 +53,14 @@ duas amostras discordam no sentido: não há relação consistente. Os cortes 70
 mantidos por decisão de produto (fração de encontros sinalizados), não porque a curva os justifica.
 Leitura: perfis por gênero dizem pouco sobre a nota exata que duas pessoas darão ao mesmo filme.
 
+## Validação do CC9 em 07/12/2026
+
+O pipeline, os experimentos e o treino de produção rodaram localmente com MovieLens 1M.
+A API devolveu a EDA real e os indicadores avançaram durante a simulação MQTT.
+Um encontro de percentil 99 publicou vibração nos dois tópicos de feedback. No Safari,
+o painel abriu em Pulseiras ao vivo e atualizou os sinais e a operação a cada 5 s.
+O roteiro e a configuração da atualização estão em [app/README.md](../app/README.md).
+
 ## Docker
 
 A subida completa com `docker compose up --build` foi testada em 06/12/2026 (Windows, Docker Desktop com
@@ -65,6 +73,7 @@ passou a rodar com `--workers 1`. Detalhes na seção "Como rodar" do [README](.
 ## Pendências
 
 - Compilar o PDF do relatório (`reports/latex/`) e conferir as figuras.
-- Dashboard definitivo (outra equipe).
+- Confirmar o visual das pulseiras com o protótipo da equipe e definir as métricas do Projeto 6 com Design.
+- Validar o status do treino do Airflow no Compose atualizado.
 - Possível melhoria a discutir: perfis que diferenciem melhor as pessoas (ex.: ponderar gêneros pela
   raridade) para fortalecer a verificação do gosto futuro.

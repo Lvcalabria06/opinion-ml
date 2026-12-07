@@ -63,7 +63,7 @@ API (FastAPI) lê banco + modelo ─► dashboard
 | 6 | CC6 | estabilidade em 5 folds (ARI), treino × validação, gosto futuro |
 | 7 | CC7 | consumidor MQTT, sinal de volta às pulseiras, API, retreino na DAG |
 | 8 | CC8 | Docker Compose com a solução completa |
-| 9 | CC9 | dashboard (provisório aqui; o definitivo é de outra equipe, pela especificação) |
+| 9 | CC9 | dashboard em cinco telas (Pulseiras ao vivo, Mapa das tribos, Modelo, Dados e Operação) |
 
 ## Pessoas e papéis
 

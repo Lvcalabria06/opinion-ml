@@ -20,22 +20,29 @@ O perfil usa a mesma função do pipeline (só notas anteriores ao instante); o 
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
+import socket
 import threading
 from datetime import datetime
+from functools import cache
+from typing import Literal
 
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from opinion import contrato as C
 from opinion.db import Banco
 from opinion.fontes import PASTA_REAIS
 from opinion.fontes.movielens import GENEROS
 from opinion.indicadores import calcular as calcular_indicadores
 from opinion.inferencia import NIVEL_API, Inferencia, ModeloIndisponivel, SemPerfil
-from opinion.modelo import ler_resultados
+from opinion.inferencia_mqtt import pausado
+from opinion.modelo import PASTA_PROCESSADOS, ler_resultados
+from opinion.mundo import RAIZ
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format="%(asctime)s [api] %(message)s")
 
@@ -106,26 +113,66 @@ def raiz():
                       "/modelo", "/dados/resumo", "/indicadores"]}
 
 
+def _atividade(consulta):
+    valor = banco().um(consulta)[0]
+    if valor is None:
+        return {"estado": "sem atividade observada", "ultima_atividade": None}
+    ts = pd.Timestamp(valor)
+    idade = (pd.Timestamp.now(tz=ts.tz) - ts).total_seconds()
+    return {"estado": "atividade recente" if idade <= config_dashboard()["janela_atividade_s"] else "sem atividade recente",
+            "ultima_atividade": ts.isoformat()}
+
+
+@cache
+def config_dashboard():
+    import yaml
+
+    return yaml.safe_load((RAIZ / "config" / "dashboard.yaml").read_text(encoding="utf-8"))
+
+
 @app.get("/saude")
 def saude():
     estado = {"api": "ok", "hora": datetime.now().isoformat(timespec="seconds")}
     try:
         banco().um("SELECT 1")
         estado["banco"] = "ok"
-    except Exception as ex:  # noqa: BLE001 - a saúde nunca quebra
+        estado["ingestao"] = _atividade("SELECT MAX(recebido_em) FROM mqtt_mensagens")
+        estado["inferencia"] = _atividade("SELECT MAX(criado_em) FROM inferencias WHERE origem = 'mqtt'")
+    except Exception as ex:
         estado["banco"] = f"erro: {ex}"
+    try:
+        with socket.create_connection((C.BROKER_HOST, C.BROKER_PORTA), timeout=1):
+            estado["mqtt"] = "ok"
+    except OSError:
+        estado["mqtt"] = "erro de conexão"
+    try:
+        estado["airflow"] = json.loads((PASTA_PROCESSADOS / "estado_treino_airflow.json").read_text())
+    except (OSError, ValueError):
+        estado["airflow"] = {"estado": "sem execução registrada"}
     try:
         m = inf().modelo()
         estado["modelo"] = f"{m.info.get('tipo')} k={m.info.get('k')} (α={m.info.get('alfa')}, τ={m.info.get('tau')})"
-    except Exception as ex:  # noqa: BLE001
+        estado["treinado_em"] = m.info.get("treinado_em")
+        try:
+            producao = ler_resultados().get("producao", {})
+        except (OSError, ValueError):
+            producao = {}
+        if estado["treinado_em"] and estado["treinado_em"] == producao.get("treinado_em"):
+            estado["versao_modelo"] = producao.get("registro", {}).get("versao")
+    except Exception as ex:
         estado["modelo"] = f"indisponível: {ex}"
     return estado
+
+
+def _cores(resultado):
+    return resultado | {"cores_tribos": {str(t["id"]): CORES[t["id"] % len(CORES)]
+                                         for t in (resultado["tribo_a"], resultado["tribo_b"])}}
 
 
 @app.post("/compatibilidade")
 def compatibilidade(par: Par):
     try:
-        return inf().compatibilidade(par.usuario_a, par.usuario_b, par.instante)
+        return _cores(inf().compatibilidade(par.usuario_a, par.usuario_b, par.instante))
     except ValueError as ex:
         raise HTTPException(422, str(ex))
     except SemPerfil as ex:
@@ -134,24 +181,65 @@ def compatibilidade(par: Par):
         raise HTTPException(503, str(ex))
 
 
+@app.get("/compatibilidade/exemplo")
+def exemplo(tipo: Literal["aleatorio", "compativel"] = "aleatorio"):
+    modelo = _modelo()
+    perfis = inf().perfis()
+    if len(perfis) < 2:
+        raise HTTPException(404, "São necessários pelo menos dois usuários com perfil.")
+    rng = np.random.default_rng()
+    if tipo == "aleatorio":
+        a, b = rng.choice(perfis.index, size=2, replace=False)
+        return _cores(inf().compatibilidade(a, b))
+    # Procura um exemplo na régua de produção, sem alterar os encontros da simulação.
+    for _ in range(config_dashboard()["tentativas_par_compativel"]):
+        a, b = rng.choice(perfis.index, size=2, replace=False)
+        if modelo.comparar(perfis.loc[a], perfis.loc[b])["compatibilidade"] >= modelo.cortes["periferico_perceptivel"]:
+            return _cores(inf().compatibilidade(a, b))
+    raise HTTPException(404, "Nenhum par acima do corte de vibração foi encontrado nesta amostra. Tente novamente.")
+
+
+_COLUNAS_ENCONTRO = (
+    "encontro_id", "pulseira_id", "usuario_a", "usuario_b", "inicio", "local", "compatibilidade", "nivel",
+    "generos", "latencia_ms", "enviado", "criado_em",
+)
+
+
+def _encontro(linha, detalhes):
+    r = dict(zip(_COLUNAS_ENCONTRO, linha))
+    base = {k: r[k] for k in ("encontro_id", "inicio", "local", "pulseira_id", "criado_em",
+                             "usuario_a", "usuario_b", "compatibilidade", "latencia_ms")}
+    base.update(nivel=NIVEL_API.get(r["nivel"], "nada"), nivel_contrato=r["nivel"],
+                feedback_enviado=bool(r["enviado"]),
+                generos_conexao=[g for g in (r["generos"] or "").split("|") if g])
+    if not detalhes:
+        return base
+    a, b = r["usuario_a"], r["usuario_b"]
+    base["niveis_pulseiras"] = {
+        letra: base["nivel"] if r["enviado"] and not pausado(banco(), u, r["inicio"]) else "nada"
+        for letra, u in (("a", a), ("b", b))
+    }
+    try:
+        detalhe = _cores(inf().compatibilidade(a, b, r["inicio"]))
+    except (SemPerfil, ValueError, ModeloIndisponivel):
+        return base
+    return detalhe | base
+
+
 @app.get("/encontros/recentes")
-def encontros_recentes(limite: int = Query(50, ge=1, le=500)):
-    cols = ["encontro_id", "pulseira_id", "usuario_a", "usuario_b", "inicio", "local", "compatibilidade", "nivel",
-            "generos", "latencia_ms", "enviado", "criado_em"]
-    linhas = banco().todos(f"SELECT {', '.join(cols)} FROM inferencias ORDER BY criado_em DESC, inicio DESC "
-                           f"LIMIT {int(limite)}")
-    saida = []
-    for linha in linhas:
-        r = {k: (str(v) if isinstance(v, datetime) else v) for k, v in zip(cols, linha)}
-        base = {"encontro_id": r["encontro_id"], "inicio": r["inicio"], "local": r["local"],
-                "pulseira_id": r["pulseira_id"], "criado_em": r["criado_em"], "feedback_enviado": bool(r["enviado"])}
-        try:
-            saida.append(base | inf().compatibilidade(r["usuario_a"], r["usuario_b"], r["inicio"]))
-        except (SemPerfil, ValueError, ModeloIndisponivel):
-            saida.append(base | {"usuario_a": r["usuario_a"], "usuario_b": r["usuario_b"],
-                                 "compatibilidade": r["compatibilidade"], "nivel": NIVEL_API.get(r["nivel"], "nada"),
-                                 "generos_conexao": [g for g in (r["generos"] or "").split("|") if g]})
-    return saida
+def encontros_recentes(limite: int = Query(50, ge=1, le=500), detalhes: bool = True):
+    linhas = banco().todos(f"SELECT {', '.join(_COLUNAS_ENCONTRO)} FROM inferencias "
+                           "ORDER BY criado_em DESC, inicio DESC, encontro_id DESC LIMIT ?", (limite,))
+    return [_encontro(linha, detalhes) for linha in linhas]
+
+
+@app.get("/encontros/{encontro_id}")
+def encontro(encontro_id: str):
+    linha = banco().um(f"SELECT {', '.join(_COLUNAS_ENCONTRO)} FROM inferencias WHERE encontro_id = ?",
+                       (encontro_id,))
+    if linha is None:
+        raise HTTPException(404, "Encontro não encontrado.")
+    return _encontro(linha, True)
 
 
 @app.get("/usuarios/{usuario_id}")
@@ -237,6 +325,8 @@ def dados_resumo():
 
 
 def _histograma(por_usuario: pd.Series) -> list[dict]:
+    if por_usuario.empty:
+        return []
     n, bordas = np.histogram(por_usuario, bins=[20, 50, 100, 200, 400, 800, max(3000, int(por_usuario.max()) + 1)])
     return [{"de": int(a), "ate": int(b), "usuarios": int(c)} for c, a, b in zip(n, bordas[:-1], bordas[1:])]
 
@@ -250,8 +340,9 @@ def _resumo(f: dict, perfis: pd.DataFrame) -> dict:
            "generos": int(g.genero.nunique()), "usuarios_com_perfil": int(len(perfis)),
            "periodo_notas": [str(a.criado_em.min()), str(a.criado_em.max())],
            "distribuicao_notas": {int(k): int(v) for k, v in a.nota.value_counts().sort_index().items()},
-           "notas_por_usuario": {"minimo": int(por_usuario.min()), "mediana": float(por_usuario.median()),
-                                 "maximo": int(por_usuario.max()),
+           "notas_por_usuario": {"minimo": int(por_usuario.min()) if len(por_usuario) else None,
+                                 "mediana": float(por_usuario.median()) if len(por_usuario) else None,
+                                 "maximo": int(por_usuario.max()) if len(por_usuario) else None,
                                  "histograma": _histograma(por_usuario)},
            "notas_por_genero": {k: int(v) for k, v in notas_genero.items()},
            "filmes_por_genero": {k: int(v) for k, v in g.genero.value_counts().items()},

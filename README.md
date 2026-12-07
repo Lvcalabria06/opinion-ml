@@ -54,7 +54,7 @@ API (FastAPI) ─► dashboard
 | CC6 validação | estabilidade (ARI em 5 folds), treino × validação, verificação complementar do gosto futuro (`src/opinion/modelo/metricas.py`) |
 | CC7 integração | `src/opinion/modelo/producao.py`, `src/opinion/inferencia.py`, `src/opinion/inferencia_mqtt.py`, `api/` |
 | CC8 Docker | `docker-compose.yml` |
-| CC9 dashboard | `app/` (provisório; o definitivo segue a [especificação do dashboard](https://claude.ai/artifact/3oeCT3nMEe9u5hRUWwYCjA)) |
+| CC9 dashboard | `app/` ([cinco telas e roteiro de demonstração](app/README.md)) |
 
 ## Resultados
 
@@ -94,7 +94,7 @@ docker compose up --build
 
 | Endereço | O que é |
 |---|---|
-| http://localhost:8501 | dashboard provisório |
+| http://localhost:8501 | dashboard CC9 |
 | http://localhost:8000/docs | API (Swagger) |
 | http://localhost:5000 | MLflow (experimentos `opinion-agrupamento-*`, modelo `opinion-agrupamento@producao`) |
 | http://localhost:8080 | Airflow (DAG `opinion_pipeline`, sem login) |
@@ -185,7 +185,7 @@ são ajustes permitidos pelo próprio item 6.
 ├── embedded/              pulseira virtual (MQTT)
 ├── dags/                  DAG do Apache Airflow (opinion_pipeline)
 ├── api/                   API (FastAPI)
-├── app/                   dashboard provisório (Streamlit)
+├── app/                   dashboard CC9 (Streamlit)
 ├── mlruns/                MLflow local (fora do Git, só o README é versionado)
 ├── reports/               relatório no template SBC: relatorio_opinion.pdf (final), .docx editável e fonte LaTeX em latex/
 ├── config/                parâmetros em YAML: fontes, simulação, pipeline, modelo

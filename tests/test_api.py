@@ -65,3 +65,26 @@ def test_instante_com_fuso(cliente):
     for instante in ("2030-01-01T12:00:00Z", "2030-01-01T09:00:00-03:00"):
         r = cliente.post("/compatibilidade", json={"usuario_a": "u000", "usuario_b": "u003", "instante": instante})
         assert r.status_code == 200, r.text
+
+
+def test_encontro_exibe_sinal_gravado_e_respeita_pulseira_pausada(cliente):
+    from api.main import banco
+    from opinion.inferencia_mqtt import gravar
+
+    db = banco()
+    inicio = "2030-01-01T12:00:00"
+    db.executar("INSERT INTO usuarios (usuario_id) VALUES (?)", ("u003",))
+    db.executar("INSERT INTO status_pulseira (usuario_id, modo, ts) VALUES (?, ?, ?)",
+                ("u003", "pausado", inicio))
+    gravar(db, {"encontro_id": "e-demo", "usuario_a": "u000", "usuario_b": "u003", "inicio": inicio,
+                "compatibilidade": 97, "nivel_contrato": "periferico_perceptivel",
+                "generos_conexao": ["Drama"], "latencia_ms": 3.5}, enviado=True, origem="mqtt")
+
+    resumo = cliente.get("/encontros/recentes", params={"detalhes": False}).json()[0]
+    assert resumo["compatibilidade"] == 97 and "perfil_a" not in resumo
+    detalhe = cliente.get("/encontros/e-demo").json()
+    assert detalhe["compatibilidade"] == 97 and detalhe["perfil_a"]
+    assert detalhe["niveis_pulseiras"] == {"a": "vibra", "b": "nada"}
+    metrica = cliente.get("/indicadores").json()
+    assert metrica["pct_por_nivel"]["vibra"] == 100
+    assert metrica["latencia_media_ms"] == 3.5

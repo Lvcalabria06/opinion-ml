@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from time import perf_counter
 
 import matplotlib
 
@@ -33,10 +34,12 @@ def dados(pasta=PASTA_PROCESSADOS) -> tuple[np.ndarray, np.ndarray]:
 
 
 def avaliar(X_tr, X_va, tipo: str, k: int, cfg: dict, **params) -> dict:
+    inicio = perf_counter()
     ag = Agrupador(tipo, k, tau=cfg["tau_padrao"], semente=cfg["semente"], **params).fit(X_tr)
+    tempo_s = perf_counter() - inicio
     tr = internas(X_tr, ag, cfg["silhueta_amostra"], cfg["semente"])
     va = internas(X_va, ag, cfg["silhueta_amostra"], cfg["semente"])
-    return {"k": k, **{f"{n}_treino": v for n, v in tr.items()}, **{f"{n}_validacao": v for n, v in va.items()}}
+    return {"k": k, "tempo_treino_s": tempo_s, **{f"{n}_treino": v for n, v in tr.items()}, **{f"{n}_validacao": v for n, v in va.items()}}
 
 
 def escolher_k(linhas: list[dict], menor_tribo: float) -> dict:
@@ -79,7 +82,8 @@ def baseline(cfg: dict) -> dict:
         fig = _figura_k(linhas, "K-means (baseline)")
         mlflow.log_figure(fig, "cotovelo_silhueta.png")
         plt.close(fig)
-    r = {"tipo": "kmeans", "por_k": linhas, "k_escolhido": melhor["k"], "escolhido": melhor}
+    r = {"tipo": "kmeans", "por_k": linhas, "k_escolhido": melhor["k"], "escolhido": melhor,
+         "decisao_k": "Maior silhueta na validação entre os valores de k com tribos de tamanho suficiente no treino."}
     atualizar_resultados("baseline", r)
     print(f"Baseline K-means: k = {melhor['k']}, silhueta validação = {melhor['silhueta_validacao']:.3f}")
     return r
