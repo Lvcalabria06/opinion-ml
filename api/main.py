@@ -147,6 +147,9 @@ def saude():
         estado["mqtt"] = "erro de conexão"
     try:
         estado["airflow"] = json.loads((PASTA_PROCESSADOS / "estado_treino_airflow.json").read_text())
+        resultado = estado["airflow"]["estado"]
+        if resultado.startswith("TaskInstanceState."):
+            estado["airflow"]["estado"] = resultado.split(".", 1)[1].lower()
     except (OSError, ValueError):
         estado["airflow"] = {"estado": "sem execução registrada"}
     try:

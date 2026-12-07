@@ -67,6 +67,19 @@ def test_instante_com_fuso(cliente):
         assert r.status_code == 200, r.text
 
 
+def test_saude_le_estado_de_treino_do_airflow(cliente, tmp_path, monkeypatch):
+    import json
+
+    import api.main as api
+
+    monkeypatch.setattr(api, "PASTA_PROCESSADOS", tmp_path)
+    arquivo = tmp_path / "estado_treino_airflow.json"
+    data = "2026-12-07T13:56:15+00:00"
+    for gravado in ("TaskInstanceState.SUCCESS", "success"):
+        arquivo.write_text(json.dumps({"estado": gravado, "data": data}))
+        assert cliente.get("/saude").json()["airflow"] == {"estado": "success", "data": data}
+
+
 def test_encontro_exibe_sinal_gravado_e_respeita_pulseira_pausada(cliente):
     from api.main import banco
     from opinion.inferencia_mqtt import gravar

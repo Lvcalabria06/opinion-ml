@@ -43,7 +43,7 @@ def _registrar_estado_treino(contexto):
     tarefa = contexto["ti"]
     destino = PASTA_PROCESSADOS / "estado_treino_airflow.json"
     destino.parent.mkdir(parents=True, exist_ok=True)
-    estado = str(tarefa.state)
+    estado = str(getattr(tarefa.state, "value", tarefa.state))
     if estado == "success" and os.getenv("OPINION_TREINAR_NA_DAG", "1") == "0":
         estado = "treino desativado"
     dados = {"estado": estado, "data": (tarefa.end_date or datetime.now()).isoformat()}

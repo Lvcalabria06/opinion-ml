@@ -19,7 +19,7 @@ As versões supervisionadas (Amazon e Last.fm) saíram do código e ficam no his
 | CC6, estabilidade (ARI em 5 folds), treino × validação, gosto futuro | Implementado | `src/opinion/modelo/metricas.py` |
 | CC7, consumidor MQTT, feedback às duas pulseiras, API, retreino na DAG | Implementado e testado com dados reais (API) | `src/opinion/inferencia*.py`, `api/` |
 | CC8, Docker Compose | Testado de ponta a ponta (ver "Docker" abaixo) | `docker-compose.yml` |
-| CC9, dashboard | Cinco telas implementadas e percorridas no Safari com a API e a simulação MQTT locais | `app/` |
+| CC9, dashboard | Cinco telas verificadas no Safari com API e simulação MQTT no Docker Compose | `app/` |
 | Relatório SBC | Reescrito com os números abaixo; falta compilar o PDF | `reports/` |
 
 ## Resultados (06/12/2026)
@@ -61,6 +61,13 @@ Um encontro de percentil 99 publicou vibração nos dois tópicos de feedback. N
 o painel abriu em Pulseiras ao vivo e atualizou os sinais e a operação a cada 5 s.
 O roteiro e a configuração da atualização estão em [app/README.md](../app/README.md).
 
+No Docker Desktop para macOS, uma pilha isolada carregou o MovieLens no PostgreSQL,
+reproduziu os 25.200 encontros históricos e treinou o K-means com k = 3 no Airflow.
+Operação mostrou sucesso e a data do treino depois do ajuste de leitura do estado do Airflow.
+A simulação publicou vibração para as duas pulseiras de um encontro no percentil 96.
+Em uma observação no Safari, o estado de vibração nas duas pulseiras apareceu cerca de
+3,1 s após o horário do encontro. O modo manual também foi verificado.
+
 ## Docker
 
 A subida completa com `docker compose up --build` foi testada em 06/12/2026 (Windows, Docker Desktop com
@@ -74,6 +81,5 @@ passou a rodar com `--workers 1`. Detalhes na seção "Como rodar" do [README](.
 
 - Compilar o PDF do relatório (`reports/latex/`) e conferir as figuras.
 - Confirmar o visual das pulseiras com o protótipo da equipe e definir as métricas do Projeto 6 com Design.
-- Validar o status do treino do Airflow no Compose atualizado.
 - Possível melhoria a discutir: perfis que diferenciem melhor as pessoas (ex.: ponderar gêneros pela
   raridade) para fortalecer a verificação do gosto futuro.
