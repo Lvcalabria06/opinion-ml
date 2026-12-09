@@ -5,6 +5,25 @@ fica em cima. Decisões ainda abertas ficam em [`status.md`](status.md).
 
 ---
 
+## D-021 · 09/12/2026 · Deploy para apresentação com 4 containers numa VM grátis
+
+- **Contexto:** o time precisa do OpiniON no ar para a apresentação, com o Airflow e o MLflow visíveis. O
+  `docker-compose.yml` tem 12 serviços e nenhuma plataforma grátis com MCP aguenta a pilha: o Render grátis só
+  tem web services de 512 MB que dormem após 15 min (sem background workers), o Hugging Face Spaces passou a
+  exigir o plano PRO para Docker, e Railway, Koyeb e Fly.io não têm mais computação grátis de verdade.
+- **Decisão:** um arquivo novo, `docker-compose.demo.yml`, com **4 containers**: `app` (mosquitto, ingestão,
+  inferência, pulseira ao vivo, API e dashboard como processos de um supervisord, mais o `preparar.sh` que faz
+  o papel de `carga` e `pulseira-replay`), `airflow` (com login), `mlflow` e `postgres` (sem porta aberta).
+  Host: VM Oracle Cloud Always Free (ARM, 2 OCPU, 12 GB). Nada roda nas máquinas do time: build, teste e
+  apresentação acontecem na VM. Se a Oracle não for possível, não há nuvem grátis que aguente: a saída é paga.
+  Plano completo em [`deploy.md`](deploy.md).
+- **Por que não 1 container:** o Airflow precisa de um ambiente Python próprio (as dependências brigam com as
+  da API), e com SQLite a ingestão gravando enquanto o Airflow lê pode travar o banco. O Postgres é o caminho
+  já testado.
+- **Consequência:** o compose completo continua sendo a entrega do CC8 e não muda; nada muda em `src/`,
+  `api/`, `app/`, `dags/` e `embedded/`. Saem o Adminer e o MQTT acessível de fora (a pulseira física não
+  conecta). Riscos aceitos só para a apresentação: HTTP sem TLS e MLflow sem senha; a VM é apagada depois.
+
 ## D-020 · 06/12/2026 · A compatibilidade passa a sair do modelo de agrupamento
 
 - **Contexto:** τ e α eram escolhidos pela verificação do gosto futuro, que deu α = 0 e τ = 0,01: a % de

@@ -86,6 +86,7 @@ O roteiro completo (Docker, MQTT, API, dashboard) e as saídas esperadas estão 
 | [`docs/decisoes.md`](docs/decisoes.md) | for mudar algo que parece arbitrário (split, k, cortes, régua) |
 | [`docs/dicionario_dados.md`](docs/dicionario_dados.md) | mexer em dados, perfis ou resultados do modelo |
 | [`docs/contrato_mqtt.md`](docs/contrato_mqtt.md) | mexer na pulseira virtual, na ingestão ou falar com o Design |
+| [`docs/deploy.md`](docs/deploy.md) | for subir ou mexer no deploy para apresentação (`docker-compose.demo.yml`, `infra/demo/`) |
 | [`docs/fontes_dados.md`](docs/fontes_dados.md) | mexer no MovieLens ou baixar dados externos |
 | [`notebooks/eda_movielens.ipynb`](notebooks/eda_movielens.ipynb) | entender os dados e o tratamento |
 | [`api/README.md`](api/README.md) · [`app/README.md`](app/README.md) | mexer na API, no consumidor de inferência ou no dashboard |

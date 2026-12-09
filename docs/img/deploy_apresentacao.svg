@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1110" viewBox="0 0 1800 1110" role="img" aria-label="Deploy para apresentação do OpiniON: 4 containers (app, airflow, mlflow, postgres) numa VM Oracle Cloud; o navegador acessa dashboard, API, Airflow e MLflow.">
+  <!-- Deploy para apresentação (D-021, docs/deploy.md). Fonte do PNG docs/img/deploy_apresentacao.png -->
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#5b5f6b"/>
+    </marker>
+    <marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#4f46e5"/>
+    </marker>
+    <filter id="sh" x="-10%" y="-20%" width="120%" height="160%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#0f1115" flood-opacity=".08"/>
+    </filter>
+    <style>
+      text{font-family:"Helvetica Neue",Helvetica,Arial,sans-serif}
+      .t{font-size:18px;font-weight:600;fill:#0f1115}
+      .s{font-size:14px;fill:#646873}
+      .tp{font-size:18px;font-weight:600;fill:#ffffff}
+      .sp{font-size:14px;fill:#e0e0ff}
+      .e{font-size:13.5px;fill:#5b5f6b;paint-order:stroke;stroke:#ffffff;stroke-width:5px;stroke-linejoin:round}
+      .ec{font-size:13.5px;fill:#5b5f6b;paint-order:stroke;stroke:#fafafc;stroke-width:5px;stroke-linejoin:round}
+      .port{font-size:14px;font-weight:600;fill:#4f46e5;paint-order:stroke;stroke:#ffffff;stroke-width:5px}
+      .lbl{font-size:13px;font-weight:600;fill:#646873}
+      .line{stroke:#5b5f6b;stroke-width:1.6;fill:none;stroke-linejoin:round}
+      .pub{stroke:#4f46e5;stroke-width:1.8;fill:none;stroke-linejoin:round}
+      .box{fill:#ffffff;stroke:#d9dbe1;stroke-width:1.2}
+      .boxp{fill:#4f46e5;stroke:#4f46e5;stroke-width:1.2}
+    </style>
+  </defs>
+
+  <rect width="1800" height="1110" fill="#ffffff"/>
+
+  <!-- título -->
+  <text x="40" y="58" style="font-size:30px;font-weight:700;fill:#0f1115">OpiniON · deploy para apresentação</text>
+  <text x="40" y="92" style="font-size:17px;fill:#646873">4 containers numa VM Oracle Cloud Always Free (Ubuntu ARM · 2 OCPU · 12 GB) · docker-compose.demo.yml · decisão D-021</text>
+
+  <!-- VM -->
+  <rect x="240" y="130" width="1530" height="840" rx="18" fill="#f7f7f9" stroke="#0f1115" stroke-width="1.6"/>
+  <text x="1746" y="160" text-anchor="end" style="font-size:15px;font-weight:700;fill:#0f1115">VM Oracle Cloud</text>
+
+  <!-- container app -->
+  <rect x="270" y="190" width="810" height="750" rx="14" fill="#fafafc" stroke="#8b8fa0" stroke-width="1.3" stroke-dasharray="7 5"/>
+  <text x="290" y="222" class="lbl" style="fill:#3730a3">container app · supervisord (6 processos + preparação)</text>
+  <text x="1200" y="290" class="lbl">container postgres</text>
+  <text x="1200" y="750" class="lbl">container airflow</text>
+  <text x="1540" y="750" class="lbl">container mlflow</text>
+
+  <!-- arestas internas -->
+  <path class="line" d="M490 325L578 325" marker-end="url(#ah)"/><text class="ec" x="535" y="317" text-anchor="middle">encontros</text>
+  <path class="line" d="M580 360L492 360" marker-end="url(#ah)"/><text class="ec" x="535" y="380" text-anchor="middle">feedback</text>
+  <path class="line" d="M780 325L858 325" marker-end="url(#ah)"/><text class="ec" x="820" y="317" text-anchor="middle">encontro</text>
+  <path class="line" d="M860 360L782 360" marker-end="url(#ah)"/><text class="ec" x="820" y="380" text-anchor="middle">feedback</text>
+  <path class="line" d="M680 380L680 498" marker-end="url(#ah)"/><text class="ec" x="690" y="445">encontros</text>
+  <path class="line" d="M1060 330L1198 330" marker-end="url(#ah)"/><text class="e" x="1130" y="321" text-anchor="middle">grava inferências</text>
+  <path class="line" d="M780 540L1140 540L1140 370L1198 370" marker-end="url(#ah)"/><text class="ec" x="960" y="532" text-anchor="middle">grava encontros</text>
+  <path class="line" d="M210 540L288 540" marker-end="url(#ah)"/><text class="e" x="249" y="531" text-anchor="middle">download</text>
+  <path class="line" d="M390 580L390 620L1230 620L1230 392" marker-end="url(#ah)"/><text class="ec" x="760" y="612" text-anchor="middle">usuários, filmes e notas</text>
+  <path class="line" d="M1420 390L1420 758" marker-end="url(#ah)"/><text class="e" x="1430" y="560">notas e encontros</text>
+  <path class="line" d="M1300 390L1300 680L440 680L440 758" marker-end="url(#ah)"/><text class="ec" x="860" y="672" text-anchor="middle">inferências e indicadores</text>
+  <path class="line" d="M1460 805L1538 805" marker-end="url(#ah)"/><text class="e" x="1499" y="796" text-anchor="middle">registra</text>
+  <path class="line" d="M1720 760L1720 250L960 250L960 298" marker-end="url(#ah)"/><text class="e" x="1340" y="242" text-anchor="middle">modelo</text>
+  <path class="line" d="M1720 720L400 720L400 758" marker-end="url(#ah)"/><circle cx="1720" cy="720" r="4" fill="#5b5f6b"/><text class="ec" x="860" y="740" text-anchor="middle">modelo</text>
+  <path class="line" d="M490 800L578 800" marker-end="url(#ah)"/><text class="ec" x="535" y="792" text-anchor="middle">consulta</text>
+
+  <!-- navegador e portas públicas -->
+  <path class="pub" d="M900 1020L900 1000"/>
+  <path class="pub" d="M390 1000L1645 1000"/>
+  <path class="pub" d="M390 1000L390 844" marker-end="url(#ahp)"/><text class="port" x="400" y="915">:8000</text>
+  <path class="pub" d="M680 1000L680 844" marker-end="url(#ahp)"/><text class="port" x="690" y="915">:8501</text>
+  <path class="pub" d="M1330 1000L1330 854" marker-end="url(#ahp)"/><text class="port" x="1340" y="915">:8080</text>
+  <path class="pub" d="M1645 1000L1645 854" marker-end="url(#ahp)"/><text class="port" x="1655" y="915">:5000</text>
+
+  <!-- caixas -->
+  <g filter="url(#sh)">
+    <rect class="box" x="290" y="300" width="200" height="80" rx="10"/>
+    <rect class="box" x="580" y="300" width="200" height="80" rx="10"/>
+    <rect class="box" x="860" y="300" width="200" height="80" rx="10"/>
+    <rect class="box" x="290" y="500" width="200" height="80" rx="10"/>
+    <rect class="box" x="580" y="500" width="200" height="80" rx="10"/>
+    <rect class="boxp" x="290" y="760" width="200" height="80" rx="10"/>
+    <rect class="boxp" x="580" y="760" width="200" height="80" rx="10"/>
+    <rect class="box" x="1200" y="300" width="280" height="90" rx="10"/>
+    <rect class="boxp" x="1200" y="760" width="260" height="90" rx="10"/>
+    <rect class="boxp" x="1540" y="760" width="210" height="90" rx="10"/>
+    <rect class="box" x="30" y="500" width="180" height="80" rx="10"/>
+    <rect x="740" y="1020" width="320" height="58" rx="29" fill="#0f1115"/>
+  </g>
+  <text class="t" x="306" y="333">Pulseira virtual</text><text class="s" x="306" y="356">encontros ao vivo</text>
+  <text class="t" x="596" y="333">Broker MQTT</text><text class="s" x="596" y="356">mosquitto · só interno</text>
+  <text class="t" x="876" y="333">Inferência</text><text class="s" x="876" y="356">consumidor MQTT</text>
+  <text class="t" x="306" y="533">Preparação</text><text class="s" x="306" y="556">preparar.sh · na subida</text>
+  <text class="t" x="596" y="533">Ingestão</text><text class="s" x="596" y="556">grava no banco</text>
+  <text class="tp" x="306" y="793">API</text><text class="sp" x="306" y="816">FastAPI · /docs</text>
+  <text class="tp" x="596" y="793">Dashboard</text><text class="sp" x="596" y="816">Streamlit · 5 telas</text>
+  <text class="t" x="1216" y="337">PostgreSQL</text><text class="s" x="1216" y="361">sem porta pública</text>
+  <text class="tp" x="1216" y="797">Airflow</text><text class="sp" x="1216" y="821">perfis + treino · com login</text>
+  <text class="tp" x="1556" y="797">MLflow</text><text class="sp" x="1556" y="821">experimentos + modelo</text>
+  <text class="t" x="46" y="533">GroupLens</text><text class="s" x="46" y="556">MovieLens 1M</text>
+  <text x="900" y="1055" text-anchor="middle" style="font-size:17px;font-weight:600;fill:#ffffff">Navegador (banca e grupo)</text>
+
+  <!-- legenda -->
+  <rect x="40" y="1012" width="16" height="16" rx="4" fill="#4f46e5"/><text x="64" y="1025" class="s">acessível pelo navegador</text>
+  <rect x="40" y="1040" width="16" height="16" rx="4" fill="#ffffff" stroke="#d9dbe1"/><text x="64" y="1053" class="s">só rede interna</text>
+  <rect x="40" y="1068" width="16" height="16" rx="4" fill="none" stroke="#8b8fa0" stroke-dasharray="4 3"/><text x="64" y="1081" class="s">container app</text>
+  <text x="1100" y="1040" class="s">app e airflow compartilham a pasta ./data</text>
+  <text x="1100" y="1062" class="s">primeira subida: ~20 a 25 min até o modelo ficar pronto</text>
+</svg>

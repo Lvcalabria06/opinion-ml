@@ -146,6 +146,11 @@ um Mosquitto em `localhost:1883` e rode, cada um num terminal: `python -m opinio
 Fora do Docker, a API e o consumidor leem os dados do banco local; com `OPINION_FONTE_INFERENCIA=arquivos`
 eles leem direto de `data/bootstrap/`.
 
+### Deploy para apresentação
+
+Uma versão enxuta com 4 containers (app, Airflow, MLflow e Postgres) para subir numa VM grátis e
+apresentar: plano, arquivos e verificação em [`docs/deploy.md`](docs/deploy.md) ([D-021](docs/decisoes.md)).
+
 ## Como testar
 
 ```bash

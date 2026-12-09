@@ -4,7 +4,7 @@
 > (feita, em revisão, bloqueada) ou quando uma decisão for tomada. Decisões com justificativa
 > vão também para [`decisoes.md`](decisoes.md).
 
-Última atualização: **07/12/2026**. Versão atual: **agrupamento sobre o MovieLens 1M** ([D-019](decisoes.md)).
+Última atualização: **09/12/2026**. Versão atual: **agrupamento sobre o MovieLens 1M** ([D-019](decisoes.md)).
 As versões supervisionadas (Amazon e Last.fm) saíram do código e ficam no histórico do Git.
 
 ## Entregas e estado atual
@@ -21,6 +21,7 @@ As versões supervisionadas (Amazon e Last.fm) saíram do código e ficam no his
 | CC8, Docker Compose | Testado de ponta a ponta (ver "Docker" abaixo) | `docker-compose.yml` |
 | CC9, dashboard | Cinco telas verificadas no Safari com API e simulação MQTT no Docker Compose | `app/` |
 | Relatório SBC | PDF e Word atualizados em 09/12/2026 (dashboard CC9, regra de estabilidade, resumo em 10 linhas) | `reports/` |
+| Deploy para apresentação | Planejado (4 containers numa VM grátis da Oracle), não implementado | [D-021](decisoes.md) · [`deploy.md`](deploy.md) |
 
 ## Resultados (06/12/2026)
 
@@ -79,6 +80,8 @@ passou a rodar com `--workers 1`. Detalhes na seção "Como rodar" do [README](.
 
 ## Pendências
 
+- Implementar e subir o deploy para apresentação seguindo [`deploy.md`](deploy.md) (etapas 1 a 4);
+  a etapa 2 precisa de alguém do grupo com conta na Oracle Cloud.
 - Confirmar o visual das pulseiras com o protótipo da equipe e definir as métricas do Projeto 6 com Design.
 - Possível melhoria a discutir: perfis que diferenciem melhor as pessoas (ex.: ponderar gêneros pela
   raridade) para fortalecer a verificação do gosto futuro.

@@ -64,3 +64,9 @@ Todos os arquivos abaixo são gerados e ficam fora do Git.
 
 - `data/processed/estado_treino_airflow.json`: estado final e data da tarefa de treino de produção do Airflow.
 - `resultados_modelo.json`: a comparação inclui `tempo_treino_s` (ajuste do modelo em segundos). A produção inclui `treinado_em`, métricas de `validacao` e `silhueta_por_tribo` (valores individuais ordenados, sem IDs, da validação).
+
+## Deploy para apresentação ([`deploy.md`](deploy.md))
+
+- `data/.historico_pronto`: arquivo vazio criado por `infra/demo/preparar.sh` quando o histórico já está no
+  banco e a pulseira ao vivo começou. O healthcheck do container `app` depende dele, e o comando do `app`
+  apaga o arquivo a cada subida.
