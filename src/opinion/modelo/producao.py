@@ -77,14 +77,28 @@ class ModeloCompatibilidade:
                 "cortes": self.cortes}
 
 
+class ModeloInstavel(RuntimeError):
+    """Nenhum candidato da otimização atingiu o ARI médio mínimo: o treino para sem promover nada."""
+
+
 def _melhor_params(cfg: dict) -> dict:
-    """Maior silhueta na validação entre os modelos otimizados que são estáveis (ARI médio >= ari_minimo)."""
+    """Maior silhueta na validação entre os modelos otimizados que são estáveis (ARI médio >= ari_minimo).
+
+    Se nenhum for estável, levanta ModeloInstavel antes de gravar ou registrar qualquer coisa: um modelo
+    abaixo do mínimo nunca é promovido. Não há volta automática para um modelo anterior.
+    """
     otim = ler_resultados().get("otimizacao", {})
     validos = [v for v in otim.values() if isinstance(v, dict) and "params" in v]
     if not validos:
         raise ModeloIndisponivel("Sem resultado da otimização: rode python -m opinion.modelo.experimentos otimizar")
-    estaveis = [v for v in validos if np.mean(v.get("estabilidade", [0])) >= cfg["estabilidade"]["ari_minimo"]]
-    melhor = max(estaveis or validos, key=lambda v: v["silhueta_validacao"])
+    minimo = cfg["estabilidade"]["ari_minimo"]
+    ari = {id(v): float(np.mean(v.get("estabilidade") or [0])) for v in validos}
+    estaveis = [v for v in validos if ari[id(v)] >= minimo]
+    if not estaveis:
+        resumo = ", ".join(f"{v['tipo']} {ari[id(v)]:.3f}" for v in validos)
+        raise ModeloInstavel(f"Nenhum candidato atingiu ARI médio >= {minimo} ({resumo}). Nenhum modelo foi "
+                             "gravado nem registrado. Revise a otimização antes de treinar a produção.")
+    melhor = max(estaveis, key=lambda v: v["silhueta_validacao"])
     return {"tipo": melhor["tipo"], **melhor["params"]}
 
 

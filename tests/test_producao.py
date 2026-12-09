@@ -55,3 +55,36 @@ def test_mesma_tribo_mais_compativel(modelo_mini):
             (mesma if tribo[i] == tribo[j] else outra).append(m.comparar(P.iloc[i], P.iloc[j])["compatibilidade"])
     assert mesma and outra
     assert sum(mesma) / len(mesma) > sum(outra) / len(outra) + 30
+
+
+def _otimizacao(monkeypatch, candidatos):
+    monkeypatch.setattr(producao, "ler_resultados", lambda: {"otimizacao": candidatos})
+    from opinion.modelo import config
+    return config()
+
+
+def test_escolhe_o_estavel_mesmo_com_silhueta_menor(monkeypatch):
+    cfg = _otimizacao(monkeypatch, {
+        "gmm": {"tipo": "gmm", "params": {"k": 5}, "silhueta_validacao": 0.40, "estabilidade": [0.5, 0.6]},
+        "kmeans": {"tipo": "kmeans", "params": {"k": 4}, "silhueta_validacao": 0.30, "estabilidade": [0.95, 0.97]}})
+    assert producao._melhor_params(cfg) == {"tipo": "kmeans", "k": 4}
+
+
+def test_nenhum_estavel_nao_promove(monkeypatch, tmp_path):
+    cfg = _otimizacao(monkeypatch, {
+        "gmm": {"tipo": "gmm", "params": {"k": 5}, "silhueta_validacao": 0.40, "estabilidade": [0.5, 0.6]},
+        "kmeans": {"tipo": "kmeans", "params": {"k": 4}, "silhueta_validacao": 0.30, "estabilidade": [0.7, 0.75]}})
+    with pytest.raises(producao.ModeloInstavel):
+        producao._melhor_params(cfg)
+    # o treino para antes de ler dados, gravar o .pkl ou registrar no MLflow
+    with pytest.raises(producao.ModeloInstavel):
+        producao.treinar_producao(registrar=True, perfis=object(), avaliacoes=object(), obras=object(),
+                                  saida=tmp_path, cfg=cfg)
+    assert not (tmp_path / producao.ARQUIVO).exists()
+    assert not (tmp_path / "resultados_modelo.json").exists()
+
+
+def test_sem_estabilidade_conta_como_instavel(monkeypatch):
+    cfg = _otimizacao(monkeypatch, {"kmeans": {"tipo": "kmeans", "params": {"k": 4}, "silhueta_validacao": 0.3}})
+    with pytest.raises(producao.ModeloInstavel):
+        producao._melhor_params(cfg)

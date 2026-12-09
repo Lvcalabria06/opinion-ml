@@ -27,7 +27,8 @@ métricas melhorem.
   Davies-Bouldin, Calinski-Harabasz e estabilidade (ARI). Nada de modelo supervisionado (orientação do
   professor, [D-019](docs/decisoes.md)).
 - **Produção estável:** o modelo de produção é o de maior silhueta na validação entre os otimizados com ARI
-  médio ≥ 0,8 (`config/modelo.yaml → estabilidade.ari_minimo`).
+  médio ≥ 0,8 (`config/modelo.yaml → estabilidade.ari_minimo`). Se nenhum candidato atingir o mínimo, o
+  treino falha com `ModeloInstavel` sem gravar nem registrar nada; não há volta automática para um modelo anterior.
 - **Avaliação de agrupamento:** agrupamento não tem resposta certa; o modelo é avaliado pelas métricas de
   agrupamento (WCSS, silhueta, Davies-Bouldin, Calinski-Harabasz, estabilidade, treino × validação × teste).
   O gosto futuro (perfil com as notas do passado × concordância nas notas futuras dos filmes que os dois
