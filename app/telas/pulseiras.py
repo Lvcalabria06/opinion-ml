@@ -57,6 +57,24 @@ def medidor(r):
     st.caption("Percentil entre pares. As marcas indicam os cortes de luz suave e vibração.")
 
 
+def legenda(cortes):
+    """O que cada cor da pulseira significa; os limites vêm dos cortes do modelo servido."""
+    luz, vibra = cortes.get("luz_suave"), cortes.get("vibra")
+    faixas = {
+        "nada": f"abaixo do percentil {luz}" if luz is not None else "abaixo do corte de luz suave",
+        "luz_suave": f"percentil {luz} a {vibra - 1}: gostos parecidos" if luz is not None and vibra is not None
+                     else "gostos parecidos",
+        "vibra": f"percentil {vibra} ou mais: muito compatíveis" if vibra is not None else "muito compatíveis",
+    }
+    itens = "".join(
+        f'<span style="margin-right:18px;white-space:nowrap">'
+        f'<span style="display:inline-block;width:12px;height:12px;border-radius:50%;'
+        f'background:{CORES_NIVEIS[n]};margin-right:6px;vertical-align:middle"></span>'
+        f'<strong>{NIVEIS[n]}</strong> · {escape(faixas[n])}</span>'
+        for n in ("nada", "luz_suave", "vibra"))
+    st.markdown(f'<div style="margin:4px 0 14px">{itens}</div>', unsafe_allow_html=True)
+
+
 def caminhos(r):
     liga = r.get("caminhos", [])[:5]
     if not liga:
@@ -78,6 +96,7 @@ def exibir(r, animar=True):
     r = r or {}
     a, b = r.get("usuario_a"), r.get("usuario_b")
     nivel = r.get("nivel", "nada")
+    legenda(r.get("cortes", {}))
     esquerda, meio, direita = st.columns([1, 2, 1])
     for letra, coluna, usuario in (("A", esquerda, a), ("B", direita, b)):
         with coluna:
