@@ -20,7 +20,7 @@ As versões supervisionadas (Amazon e Last.fm) saíram do código e ficam no his
 | CC7, consumidor MQTT, feedback às duas pulseiras, API, retreino na DAG | Implementado e testado com dados reais (API) | `src/opinion/inferencia*.py`, `api/` |
 | CC8, Docker Compose | Testado de ponta a ponta (ver "Docker" abaixo) | `docker-compose.yml` |
 | CC9, dashboard | Cinco telas verificadas no Safari com API e simulação MQTT no Docker Compose | `app/` |
-| Relatório SBC | Reescrito com os números abaixo; falta compilar o PDF | `reports/` |
+| Relatório SBC | PDF e Word atualizados em 09/12/2026 (dashboard CC9, regra de estabilidade, resumo em 10 linhas) | `reports/` |
 
 ## Resultados (06/12/2026)
 
@@ -79,7 +79,6 @@ passou a rodar com `--workers 1`. Detalhes na seção "Como rodar" do [README](.
 
 ## Pendências
 
-- Compilar o PDF do relatório (`reports/latex/`) e conferir as figuras.
 - Confirmar o visual das pulseiras com o protótipo da equipe e definir as métricas do Projeto 6 com Design.
 - Possível melhoria a discutir: perfis que diferenciem melhor as pessoas (ex.: ponderar gêneros pela
   raridade) para fortalecer a verificação do gosto futuro.

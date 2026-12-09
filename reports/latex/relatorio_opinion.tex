@@ -26,31 +26,25 @@
 \maketitle
 
 \begin{abstract}
-  OpiniON is a social platform built around taste. A wristband detects when two users are close to each
-  other, and the backend answers ``two people have just met: how compatible are their movie tastes, and in
-  what?''. Each user becomes an 18-genre taste profile built from the MovieLens 1M ratings given before the
-  encounter; a clustering model places people in taste tribes, and the pair's compatibility is reported as a
-  percentile together with the genres that connect them. We compared K-means, hierarchical clustering and
-  Gaussian mixtures with WCSS, silhouette, Davies-Bouldin, Calinski-Harabasz and stability across folds
-  (ARI), tuned them with Optuna and tracked everything in MLflow. Production uses K-means with three tribes
-  (validation silhouette 0.234, mean ARI 0.97). A complementary check on future ratings shows that the
-  pair compatibility has no consistent relation with how alike two people rate the same films later
-  (Spearman $-0.014$ on validation and 0.039 on test). The whole solution, from a
-  virtual wristband over MQTT to the API and dashboard, is deployed with Docker Compose.
+  OpiniON is a taste-based social platform: a wristband detects when two users meet, and the backend
+  estimates how compatible their movie tastes are, and in what. Users are 18-genre profiles from MovieLens 1M
+  ratings given before the encounter; a clustering model places people in taste tribes, and the pair's
+  compatibility is the overlap of their tribes, as a percentile. We compared K-means, hierarchical
+  clustering and Gaussian mixtures with internal metrics and fold stability (ARI), tuned with Optuna and
+  tracked in MLflow. Production uses K-means with three tribes (validation silhouette 0.234, mean ARI 0.97).
+  A complementary check on future ratings shows no consistent relation with later agreement (Spearman
+  $-0.014$ on validation, 0.039 on test).
 \end{abstract}
 
 \begin{resumo}
-  O OpiniON é uma plataforma social construída em torno do gosto. Uma pulseira detecta quando dois
-  usuários estão próximos, e o sistema responde ``duas pessoas acabaram de se encontrar: quão compatíveis
-  são os seus gostos de filmes, e em quê?''. Cada usuário vira um perfil de gosto em 18 gêneros, feito das
-  notas do MovieLens 1M dadas antes do encontro; um modelo de agrupamento posiciona as pessoas em tribos de
-  gosto, e a compatibilidade do par sai como percentil, com os gêneros que as conectam. Comparamos K-means,
-  agrupamento hierárquico e misturas de gaussianas com WCSS, silhueta, Davies-Bouldin, Calinski-Harabasz e
-  estabilidade entre folds (ARI), otimizamos com o Optuna e registramos tudo no MLflow. A produção usa o
-  K-means com três tribos (silhueta de validação 0,234, ARI médio 0,97). Uma verificação complementar nas
-  notas futuras não mostra relação consistente entre a compatibilidade e o quanto o par concorda depois nas
-  notas dos mesmos filmes (Spearman $-0{,}014$ na validação e 0,039 no teste). A
-  solução inteira, da pulseira virtual via MQTT à API e ao dashboard, é implantada com Docker Compose.
+  O OpiniON é uma plataforma social baseada em gosto: uma pulseira detecta o encontro de dois usuários, e o
+  sistema estima quão compatíveis são os seus gostos de filmes, e em quê. Cada usuário é um perfil de 18
+  gêneros, feito das notas do MovieLens 1M anteriores ao encontro; as pessoas formam tribos de gosto, e a
+  compatibilidade é a sobreposição das tribos do par, em percentil. Comparamos K-means, agrupamento
+  hierárquico e misturas de gaussianas por métricas internas e estabilidade (ARI), otimizados no Optuna. A
+  produção usa o K-means com três tribos (silhueta 0,234, ARI médio 0,97). Uma verificação complementar nas
+  notas futuras não mostra relação consistente com a concordância posterior (Spearman $-0{,}014$ na
+  validação e 0,039 no teste).
 \end{resumo}
 
 \section{Introdução}
@@ -193,7 +187,8 @@ do GMM. O objetivo é a silhueta na validação, e tentativas com uma tribo meno
 melhor hierárquico (ligação completa, $k=2$) chega a silhueta 0,285, a maior de todas, mas é instável: o
 ARI entre folds varia de $-0{,}03$ a 0,99, com média 0,53 (Figura~\ref{fig:estab}). Como a mesma pessoa
 não pode mudar de tribo a cada retreino, a regra de produção é: maior silhueta na validação entre os
-modelos otimizados com ARI médio $\ge$ 0,8. Só o K-means com $k=3$ passa.
+modelos otimizados com ARI médio $\ge$ 0,8. Só o K-means com $k=3$ passa. Se, num retreino, nenhum modelo atingir esse mínimo, o treino de produção falha sem gravar nem
+registrar um novo modelo.
 
 \begin{figure}[!htbp]
 \centering
@@ -217,8 +212,8 @@ pares com ao menos 5 filmes em comum). Ela não escolhe nenhum parâmetro. A cor
 \textbf{fraca}: $-0{,}014$ na validação (1.270 pares) e 0,039 no teste (1.197 pares). No teste, a concordância
 média sobe um pouco com o sinal: 0,741 nos pares sem sinal (72\% dos pares), 0,749 com luz suave (20\%) e
 0,751 com vibração (8\%). Na validação, porém, a curva por corte é quase plana e cai no corte 90 (0,741,
-contra 0,755 em todos os pares; Figura~\ref{fig:cortes}): as duas amostras discordam no sentido, e a diferença
-não se distingue de zero. Os cortes 70/90 foram mantidos por decisão de produto (a fração de encontros
+contra 0,755 em todos os pares; Figura~\ref{fig:cortes}): as duas amostras discordam no sentido, e nenhuma das duas correlações é estatisticamente significativa ($p = 0{,}61$ na validação e
+0,18 no teste). Os cortes 70/90 foram mantidos por decisão de produto (a fração de encontros
 sinalizados), não porque a curva os justifique. Em resumo, perfis por gênero dizem pouco sobre
 a nota exata que duas pessoas darão ao mesmo filme.
 
@@ -248,10 +243,13 @@ consumidor calculou cerca de 25,5 mil encontros com latência média de 5,6 ms, 
 pulseiras. O teste revelou que o servidor do MLflow, com vários processos, era encerrado por falta de
 memória no meio dos experimentos; ele passou a rodar com um único processo.
 
-\textbf{Dashboard (CC9).} O painel entregue é provisório: mostra o estado da solução, calcula a
-compatibilidade de um par escolhido (percentil, nível, gêneros, tribos e perfis) e lista os encontros
-recentes com o sinal emitido. O painel definitivo é construído por outra equipe a partir de uma
-especificação que usa as rotas da API.
+\textbf{Dashboard (CC9).} O painel, em Streamlit, consulta a API e tem cinco telas: Pulseiras ao vivo (o
+encontro mais recente e o sinal das duas pulseiras, com um modo manual para escolher o par), Mapa das tribos
+(os usuários por tribo, com filtro e destaque de até dois usuários), Modelo (escolha de $k$, comparação,
+estabilidade, Optuna, cortes e gosto futuro), Dados (volumes, período e a análise exploratória) e Operação
+(estado dos serviços, volume por minuto, níveis, latência, mensagens rejeitadas e o resultado do último
+treino no Airflow). As telas ao vivo se atualizam a cada 5~s. No teste com o Docker Compose, um encontro no
+percentil 96 apareceu como vibração nas duas pulseiras do painel cerca de 3~s depois.
 
 \section{Limitações}
 
