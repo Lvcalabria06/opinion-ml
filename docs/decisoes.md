@@ -5,6 +5,20 @@ fica em cima. Decisões ainda abertas ficam em [`status.md`](status.md).
 
 ---
 
+## D-022 · 10/12/2026 · O deploy sobe no Azure for Students, não na Oracle
+
+- **Contexto:** o cadastro da Oracle Cloud no Brasil pede CNPJ e cartão; com os dois preenchidos, a
+  verificação foi recusada sem explicação (fez uma pré-autorização no cartão e deu erro). Tentar de novo
+  arrisca bloquear a conta, e a Oracle permite uma conta por pessoa.
+- **Decisão:** a mesma pilha do D-021 (4 containers, os mesmos arquivos) numa VM do **Azure for Students**,
+  que não pede cartão: US$ 100 de crédito por 12 meses, verificados pelo e-mail @cesar.school. A conta da
+  CESAR não pode assinar o Azure direto, então a assinatura fica numa conta Microsoft pessoal do JP. A
+  assinatura só permite 5 regiões e algumas famílias de VM; a VM é `Standard_B4as_v2` (x86, 4 vCPU, 16 GB,
+  burstable) em North Central US.
+- **Consequência:** nada muda nos arquivos do deploy; o `provisionar_vm.sh` funciona igual no Ubuntu do
+  Azure. Quando o crédito acaba, o Azure desliga tudo sem cobrar. A VM custa ~US$ 0,15/h ligada; desligar
+  (desalocar) entre os ensaios faz o crédito durar.
+
 ## D-021 · 09/12/2026 · Deploy para apresentação com 4 containers numa VM grátis
 
 - **Contexto:** o time precisa do OpiniON no ar para a apresentação, com o Airflow e o MLflow visíveis. O

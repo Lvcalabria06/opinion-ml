@@ -1,6 +1,7 @@
 # Deploy para apresentação — plano e arquitetura
 
-> **Decisão:** [D-021](decisoes.md). **Estado:** planejado, ainda não implementado (ver [`status.md`](status.md)).
+> **Decisão:** [D-021](decisoes.md) e [D-022](decisoes.md). **Estado:** no ar desde 10/12/2026 numa VM do Azure
+> for Students (ver "Host usado" e [`status.md`](status.md)).
 > Este arquivo é o roteiro completo: um agente ou uma pessoa deve conseguir implementar e subir o deploy
 > só com ele, sem decisões em aberto. Siga as etapas na ordem e não pule as verificações.
 
@@ -513,6 +514,32 @@ Se algo falhar, corrija na branch, faça push, `git pull` na VM e
 2. Commits na branch do deploy, mensagem em inglês com prefixo curto (ex.: `Deploy: demo compose with
    Airflow and MLflow`), **sem coautoria de IA** ([AGENTS.md](../AGENTS.md)). PR para a `main` só com o
    pedido do time.
+
+## Host usado (10/12/2026): Azure for Students
+
+A Oracle recusou o cadastro ([D-022](decisoes.md)); as etapas 1, 3 e 4 valem igual, e a etapa 2 foi trocada
+por estes comandos no Cloud Shell do portal do Azure (assinatura "Azure for Students"):
+
+```bash
+az group create -n opinion-demo -l northcentralus
+az vm create -g opinion-demo -n opinion-demo --image Ubuntu2404 --size Standard_B4as_v2 \
+  --admin-username ubuntu --ssh-key-values '<chave pública>' --public-ip-sku Standard \
+  --public-ip-address-allocation static --os-disk-size-gb 64 --storage-sku StandardSSD_LRS
+az vm open-port -g opinion-demo -n opinion-demo --port 8501,8000,8080,5000 --priority 1010
+```
+
+- **Limites da assinatura de estudante:** só as regiões `northcentralus`, `canadacentral`, `italynorth`,
+  `switzerlandnorth` e `belgiumcentral`, e cota zero em várias famílias (`D4as_v4` e `DASv5` foram recusados).
+  `B4as_v2` passou. Para ver as cotas: `az vm list-usage -l northcentralus -o table`.
+- **Endereços:** dashboard `http://20.25.211.9:8501`, API `:8000`, Airflow `:8080`, MLflow `:5000`.
+  A senha do Airflow fica só na VM (checagem 4 da verificação).
+- **Testes:** o `pytest` rodou na VM, num container `python:3.12-slim` com `git` instalado (71 passaram).
+- **Medido na primeira subida:** build + carga + replay ~10 min; a DAG terminou em ~3 min; memória
+  ~4,6 GB somando os 4 containers.
+- **Ligar e desligar:** `az vm deallocate -g opinion-demo -n opinion-demo` para de cobrar a CPU (o disco e o
+  IP continuam, centavos por dia); `az vm start -g opinion-demo -n opinion-demo` religa, e os containers
+  voltam sozinhos (`restart: unless-stopped`) em poucos minutos. O IP é estático e não muda.
+- **Depois da apresentação:** `az group delete -n opinion-demo` apaga tudo.
 
 ## Verificação de ponta a ponta
 
