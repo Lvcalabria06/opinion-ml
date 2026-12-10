@@ -3,7 +3,7 @@
 #
 #   docker compose -f docker-compose.demo.yml up -d --build
 #
-#   app       dashboard :8501, API :8000 (+ mosquitto, ingestão, inferência e pulseira ao vivo por dentro)
+#   app       dashboard :80 e :8501, API :8000 (+ mosquitto, ingestão, inferência e pulseira ao vivo por dentro)
 #   airflow   DAG opinion_pipeline :8080 (usuário admin; senha gerada, ver docs/deploy.md)
 #   mlflow    experimentos e modelo registrado :5000
 #   postgres  banco, sem porta aberta
@@ -42,7 +42,7 @@ services:
       mlflow server --host 0.0.0.0 --port 5000 --workers 1
       --backend-store-uri sqlite:////mlflow/mlflow.db
       --artifacts-destination /mlflow/artifacts
-      --allowed-hosts "mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,${PUBLIC_HOST:?defina PUBLIC_HOST no .env},${PUBLIC_HOST}:5000"
+      --allowed-hosts "mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,${PUBLIC_HOST:?defina PUBLIC_HOST no .env},${PUBLIC_HOST}:5000,${PUBLIC_DNS:-${PUBLIC_HOST}},${PUBLIC_DNS:-${PUBLIC_HOST}}:5000"
     ports: ["5000:5000"]
     volumes:
       - mlflow-data:/mlflow
@@ -65,7 +65,8 @@ services:
       OPINION_ESPERA_MODELO_S: "3600"
       OPINION_DASHBOARD_ATUALIZACAO_S: ${OPINION_DASHBOARD_ATUALIZACAO_S:-5}
       ENCONTROS_POR_MINUTO: ${ENCONTROS_POR_MINUTO:-20}
-    ports: ["8000:8000", "8501:8501"]
+    # 80 também abre o dashboard, para o endereço sem porta (http://<host>/)
+    ports: ["80:8501", "8000:8000", "8501:8501"]
     volumes:
       - ./data:/app/data
     depends_on:

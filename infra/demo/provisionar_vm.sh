@@ -12,7 +12,7 @@ if ! sudo swapon --show | grep -q /swapfile; then
 fi
 
 # O Ubuntu da Oracle traz regras de iptables que só liberam a porta 22
-for porta in 8501 8000 8080 5000; do
+for porta in 80 8501 8000 8080 5000; do
   sudo iptables -C INPUT -p tcp --dport "$porta" -j ACCEPT 2>/dev/null \
     || sudo iptables -I INPUT 1 -p tcp --dport "$porta" -j ACCEPT
 done
