@@ -4,6 +4,7 @@
 |---|---|
 | **Nome da solução** | **OpiniON** — pulseira que detecta encontros entre pessoas e diz quão compatíveis são os seus gostos de filmes, e em quê |
 | **Google Sites** | https://sites.google.com/cesar.school/opinion (texto em [`docs/google_sites.md`](docs/google_sites.md); a publicar) |
+| **Deploy (no ar)** | http://opinion-cesar.northcentralus.cloudapp.azure.com/ (dashboard; endereços dos outros serviços em [Deploy para apresentação](#deploy-para-apresentação)) |
 | **Relatório (template SBC)** | [`reports/relatorio_opinion.pdf`](reports/relatorio_opinion.pdf) (versão editável: [`relatorio_opinion_sbc.docx`](reports/relatorio_opinion_sbc.docx)) |
 
 **Equipe de Desenvolvimento (Ciência da Computação)**
@@ -148,13 +149,22 @@ eles leem direto de `data/bootstrap/`.
 
 ### Deploy para apresentação
 
-Uma versão enxuta com 4 containers (app, Airflow, MLflow e Postgres) para subir numa VM grátis e
-apresentar: plano, arquivos e verificação em [`docs/deploy.md`](docs/deploy.md) ([D-021](docs/decisoes.md)).
+A solução está no ar em **http://opinion-cesar.northcentralus.cloudapp.azure.com/**, numa versão enxuta
+com 4 containers (app, Airflow, MLflow e Postgres). Plano, arquivos e verificação em
+[`docs/deploy.md`](docs/deploy.md) ([D-021](docs/decisoes.md)).
+
+| Endereço | O que é |
+|---|---|
+| http://opinion-cesar.northcentralus.cloudapp.azure.com/ | dashboard CC9 |
+| http://opinion-cesar.northcentralus.cloudapp.azure.com:8000/docs | API (Swagger) |
+| http://opinion-cesar.northcentralus.cloudapp.azure.com:8000/saude | estado dos serviços e modelo servido |
+| http://opinion-cesar.northcentralus.cloudapp.azure.com:5000 | MLflow |
+| http://opinion-cesar.northcentralus.cloudapp.azure.com:8080 | Airflow (DAG `opinion_pipeline`) |
 
 ## Como testar
 
 ```bash
-python -m pytest tests -q          # 66 testes: leitor, simulador, perfis (só o passado), agrupadores,
+python -m pytest tests -q          # 71 testes: leitor, simulador, perfis (só o passado), agrupadores,
                                    # compatibilidade, métricas, produção, API, consumidor MQTT e estrutura
 ```
 
