@@ -1,0 +1,10 @@
+.git
+.venv
+data
+mlruns
+notebooks
+reports
+**/__pycache__
+.pytest_cache
+.env
+*.db

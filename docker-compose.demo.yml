@@ -1,0 +1,113 @@
+# OpiniON — deploy para apresentação (D-021, docs/deploy.md): 4 containers.
+# O compose completo (CC8) continua em docker-compose.yml.
+#
+#   docker compose -f docker-compose.demo.yml up -d --build
+#
+#   app       dashboard :8501, API :8000 (+ mosquitto, ingestão, inferência e pulseira ao vivo por dentro)
+#   airflow   DAG opinion_pipeline :8080 (usuário admin; senha gerada, ver docs/deploy.md)
+#   mlflow    experimentos e modelo registrado :5000
+#   postgres  banco, sem porta aberta
+
+name: opinion-demo
+
+x-env: &env
+  DATABASE_URL: postgresql://${POSTGRES_USER:-opinion}:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@postgres:5432/${POSTGRES_DB:-opinion}
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  MLFLOW_DISABLE_AGENT_HINT: "1"
+  OPINION_SEGREDO_TOKEN: ${OPINION_SEGREDO_TOKEN:?defina OPINION_SEGREDO_TOKEN no .env}
+  PYTHONUNBUFFERED: "1"
+
+x-app-build: &app-build
+  context: .
+  dockerfile: infra/demo/Dockerfile
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-opinion}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+      POSTGRES_DB: ${POSTGRES_DB:-opinion}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-opinion}"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+
+  mlflow:
+    build: *app-build
+    command: >-
+      mlflow server --host 0.0.0.0 --port 5000 --workers 1
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+      --allowed-hosts "mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000,${PUBLIC_HOST:?defina PUBLIC_HOST no .env},${PUBLIC_HOST}:5000"
+    ports: ["5000:5000"]
+    volumes:
+      - mlflow-data:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 5s
+      retries: 30
+    restart: unless-stopped
+
+  app:
+    build: *app-build
+    # mesmo usuário do Airflow: os dois escrevem em ./data
+    user: "${AIRFLOW_UID:-1000}:0"
+    command: sh -c "rm -f /app/data/.historico_pronto && exec supervisord -c /app/infra/demo/supervisord.conf"
+    environment:
+      <<: *env
+      MQTT_HOST: localhost
+      MQTT_PORT: "1883"
+      OPINION_API_URL: http://localhost:8000
+      OPINION_ESPERA_MODELO_S: "3600"
+      OPINION_DASHBOARD_ATUALIZACAO_S: ${OPINION_DASHBOARD_ATUALIZACAO_S:-5}
+      ENCONTROS_POR_MINUTO: ${ENCONTROS_POR_MINUTO:-20}
+    ports: ["8000:8000", "8501:8501"]
+    volumes:
+      - ./data:/app/data
+    depends_on:
+      postgres: {condition: service_healthy}
+      mlflow: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /app/data/.historico_pronto && python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/saude')\""]
+      interval: 15s
+      timeout: 10s
+      retries: 240          # até 60 min para a carga e a reprodução
+      start_period: 30s
+    restart: unless-stopped
+
+  airflow:
+    build:
+      context: .
+      dockerfile: infra/airflow/Dockerfile
+    command: airflow standalone
+    user: "${AIRFLOW_UID:-1000}:0"
+    environment:
+      <<: *env
+      OPINION_HOME: /opt/opinion
+      OPINION_DATA_DIR: /opt/opinion/data
+      OPINION_FONTE: banco
+      PYTHONPATH: /opt/opinion/src
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/opinion/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"   # a DAG roda sozinha ao subir
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "False" # com login (fica exposto na internet)
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: "admin:admin"
+      AIRFLOW__API__PORT: "8080"
+    ports: ["8080:8080"]
+    volumes:
+      - ./src:/opt/opinion/src:ro
+      - ./config:/opt/opinion/config:ro
+      - ./dags:/opt/opinion/dags:ro
+      - ./data:/opt/opinion/data
+    depends_on:
+      app: {condition: service_healthy}
+      mlflow: {condition: service_healthy}
+    restart: unless-stopped
+
+volumes:
+  pg-data:
+  mlflow-data:
