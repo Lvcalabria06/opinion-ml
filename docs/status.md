@@ -21,7 +21,7 @@ As versões supervisionadas (Amazon e Last.fm) saíram do código e ficam no his
 | CC8, Docker Compose | Testado de ponta a ponta (ver "Docker" abaixo) | `docker-compose.yml` |
 | CC9, dashboard | Cinco telas verificadas no Safari com API e simulação MQTT no Docker Compose | `app/` |
 | Relatório SBC | PDF e Word atualizados em 09/12/2026 (dashboard CC9, regra de estabilidade, resumo em 10 linhas) | `reports/` |
-| Deploy para apresentação | No ar desde 10/12/2026 numa VM do Azure for Students (`http://20.25.211.9:8501`); verificação de ponta a ponta passou | [D-021](decisoes.md) · [D-022](decisoes.md) · [`deploy.md`](deploy.md) |
+| Deploy para apresentação | No ar desde 10/12/2026 numa VM do Azure for Students (`http://opinion-cesar.northcentralus.cloudapp.azure.com`); verificação de ponta a ponta passou | [D-021](decisoes.md) · [D-022](decisoes.md) · [`deploy.md`](deploy.md) |
 
 ## Resultados (06/12/2026)
 

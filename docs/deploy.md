@@ -531,8 +531,12 @@ az vm open-port -g opinion-demo -n opinion-demo --port 8501,8000,8080,5000 --pri
 - **Limites da assinatura de estudante:** só as regiões `northcentralus`, `canadacentral`, `italynorth`,
   `switzerlandnorth` e `belgiumcentral`, e cota zero em várias famílias (`D4as_v4` e `DASv5` foram recusados).
   `B4as_v2` passou. Para ver as cotas: `az vm list-usage -l northcentralus -o table`.
-- **Endereços:** dashboard `http://20.25.211.9:8501`, API `:8000`, Airflow `:8080`, MLflow `:5000`.
-  A senha do Airflow fica só na VM (checagem 4 da verificação).
+- **Endereços:** dashboard `http://opinion-cesar.northcentralus.cloudapp.azure.com` (porta 80; também
+  `:8501`), API `:8000`, Airflow `:8080`, MLflow `:5000`. O nome é o rótulo DNS grátis do IP público
+  (`az network public-ip update -g opinion-demo -n <ip> --dns-name opinion-cesar`, mais
+  `az vm open-port ... --port 80 --priority 1020`); o IP fixo `20.25.211.9` também responde. Na VM, o
+  `.env` tem `PUBLIC_DNS` com esse nome, para o MLflow aceitar os dois endereços. A senha do Airflow fica
+  só na VM (checagem 4 da verificação).
 - **Testes:** o `pytest` rodou na VM, num container `python:3.12-slim` com `git` instalado (71 passaram).
 - **Medido na primeira subida:** build + carga + replay ~10 min; a DAG terminou em ~3 min; memória
   ~4,6 GB somando os 4 containers.
