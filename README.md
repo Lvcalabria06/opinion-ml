@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Nome da solução** | **OpiniON** — pulseira que detecta encontros entre pessoas e diz quão compatíveis são os seus gostos de filmes, e em quê |
-| **Google Sites** | https://sites.google.com/cesar.school/opinion (texto em [`docs/google_sites.md`](docs/google_sites.md); a publicar) |
+| **Google Sites** | https://sites.google.com/cesar.school/opinion/home |
 | **Deploy (no ar)** | http://opinion-cesar.northcentralus.cloudapp.azure.com/ (dashboard; endereços dos outros serviços em [Deploy para apresentação](#deploy-para-apresentação)) |
 | **Relatório (template SBC)** | [`reports/relatorio_opinion.pdf`](reports/relatorio_opinion.pdf) (versão editável: [`relatorio_opinion_sbc.docx`](reports/relatorio_opinion_sbc.docx)) |
 
